@@ -9,6 +9,44 @@ function makeId() {
   return String(Date.now()) + Math.random().toString(36).slice(2);
 }
 
+function normalizeFeedBait(feedBait) {
+  if (!feedBait) return null;
+  let dips = Array.isArray(feedBait.dips) ? feedBait.dips.filter((d) => d && (d.id || d.name)) : [];
+  if (dips.length === 0 && (feedBait.dipId || feedBait.dipName)) {
+    dips = [{ id: feedBait.dipId || makeId(), name: feedBait.dipName || 'Dip' }];
+  }
+  if (!feedBait.baitId && !feedBait.baitName && dips.length === 0) {
+    return null;
+  }
+  return {
+    baitId: feedBait.baitId || null,
+    baitName: feedBait.baitName || null,
+    dips,
+  };
+}
+
+function resolveGearSnapshot(cast, settings) {
+  const setups = settings?.equipment?.setups || [];
+  const eqRods = settings?.equipment?.rods || [];
+  const eqReels = settings?.equipment?.reels || [];
+
+  const setup = cast.setupId ? setups.find((s) => s.id === cast.setupId) : null;
+  const rodId = cast.rodId || setup?.rodId || cast.equipment?.rod || null;
+  const reelId = cast.reelId || setup?.reelId || cast.equipment?.reel || null;
+
+  const rodObj = rodId ? eqRods.find((r) => r.id === rodId) : null;
+  const reelObj = reelId ? eqReels.find((r) => r.id === reelId) : null;
+
+  return {
+    setupId: setup?.id || cast.setupId || null,
+    setupName: setup?.name || cast.setupName || null,
+    rodId,
+    rodName: rodObj?.name || cast.rodName || null,
+    reelId,
+    reelName: reelObj?.name || cast.reelName || null,
+  };
+}
+
 const defaultSettings = {
   presentationStyles: ['Specimen', 'Papgooi'],
   baits: [
@@ -29,8 +67,8 @@ const defaultSettings = {
   ],
   equipment: {
     rods: [
-      { id: 'eq-rod-1', name: 'BAT Capr Hunter' },
-      { id: 'eq-rod-2', name: 'BAT Capr Hunter' },
+      { id: 'eq-rod-1', name: 'BAT Carp Hunter #1' },
+      { id: 'eq-rod-2', name: 'BAT Carp Hunter #2' },
     ],
     reels: [
       { id: 'eq-reel-1', name: 'BAT Siren 5000' },
@@ -43,7 +81,7 @@ const defaultSettings = {
 export const useAppStore = create(
   persist(
     (set, get) => ({
-      rods: [],
+      casts: [],
       logs: [],
       settings: defaultSettings,
 
@@ -129,16 +167,19 @@ export const useAppStore = create(
           },
         })),
 
-      addSetup: (setup) =>
+      addSetup: (setup) => {
+        const id = makeId();
         set((state) => ({
           settings: {
             ...state.settings,
             equipment: {
               ...state.settings.equipment,
-              setups: [...(state.settings.equipment.setups || []), { ...setup, id: makeId() }],
+              setups: [...(state.settings.equipment.setups || []), { ...setup, id }],
             },
           },
-        })),
+        }));
+        return id;
+      },
       removeSetup: (id) =>
         set((state) => ({
           settings: {
@@ -150,102 +191,163 @@ export const useAppStore = create(
           },
         })),
 
-      // ---- Rods ----
-      addRod: (rod) =>
+      // ---- Active Casts ----
+      startCast: (cast) => {
+        const id = makeId();
+        const feedBait = normalizeFeedBait(cast.feedBait);
         set((state) => ({
-          rods: [
-            ...state.rods,
+          casts: [
+            ...state.casts,
             {
-              ...rod,
-              id: makeId(),
+              label: cast.label || 'Cast',
+              setupId: cast.setupId || null,
+              rodId: cast.rodId || null,
+              reelId: cast.reelId || null,
+              presentations: cast.presentations || [],
+              hooks: cast.hooks || [],
+              feedBait,
+              alarmMinutes: cast.alarmMinutes || null,
+              id,
               isActive: true,
               castTime: new Date().toISOString(),
             },
           ],
-        })),
+        }));
+        return id;
+      },
 
-      updateRod: (id, updates) =>
+      updateCast: (id, updates) =>
         set((state) => ({
-          rods: state.rods.map((r) => (r.id === id ? { ...r, ...updates } : r)),
-        })),
-
-      removeRod: (id) =>
-        set((state) => ({
-          rods: state.rods.filter((r) => r.id !== id),
-        })),
-
-      toggleRodActive: (id) =>
-        set((state) => ({
-          rods: state.rods.map((r) => {
-            if (r.id !== id) return r;
-            const nextActive = !r.isActive;
-            return {
-              ...r,
-              isActive: nextActive,
-              castTime: nextActive ? new Date().toISOString() : null,
-            };
+          casts: state.casts.map((c) => {
+            if (c.id !== id) return c;
+            const next = { ...c, ...updates };
+            if ('feedBait' in updates) {
+              next.feedBait = normalizeFeedBait(updates.feedBait);
+            }
+            return next;
           }),
         })),
 
-      setRodAlarm: (id, minutes) =>
+      cancelCast: (id) =>
         set((state) => ({
-          rods: state.rods.map((r) =>
-            r.id === id ? { ...r, alarmMinutes: minutes } : r
+          casts: state.casts.filter((c) => c.id !== id),
+        })),
+
+      setCastAlarm: (id, minutes) =>
+        set((state) => ({
+          casts: state.casts.map((c) =>
+            c.id === id ? { ...c, alarmMinutes: minutes } : c
           ),
         })),
 
-      // ---- Logging ----
-      catchFish: (rodId, species, weight) => {
-        const rod = get().rods.find((r) => r.id === rodId);
-        if (!rod) return;
-        set((state) => ({
-          rods: state.rods.map((r) =>
-            r.id === rodId ? { ...r, isActive: false, castTime: null } : r
-          ),
+      // ---- Cast Outcomes & Logging ----
+      logCatch: (castId, species, weight) => {
+        const state = get();
+        const cast = state.casts.find((c) => c.id === castId);
+        if (!cast) return;
+        const gear = resolveGearSnapshot(cast, state.settings);
+        set((st) => ({
+          casts: st.casts.filter((c) => c.id !== castId),
           logs: [
-            ...state.logs,
+            ...st.logs,
             {
               id: makeId(),
-              rodId,
-              rodName: rod.name,
+              castId,
+              castLabel: cast.label,
+              ...gear,
               type: 'catch',
-              presentations: rod.presentations || [],
-              hooks: rod.hooks || [],
-              feedBait: rod.feedBait || null,
+              presentations: cast.presentations || [],
+              hooks: cast.hooks || [],
+              feedBait: normalizeFeedBait(cast.feedBait),
               species: species || null,
               weight: weight || null,
-              castTime: rod.castTime,
+              castTime: cast.castTime,
               timestamp: new Date().toISOString(),
             },
           ],
         }));
       },
 
-      reBait: (rodId) => {
-        const rod = get().rods.find((r) => r.id === rodId);
-        if (!rod) return;
-        set((state) => ({
-          rods: state.rods.map((r) =>
-            r.id === rodId ? { ...r, castTime: new Date().toISOString() } : r
-          ),
+      stopCast: (castId) => {
+        const state = get();
+        const cast = state.casts.find((c) => c.id === castId);
+        if (!cast) return;
+        const gear = resolveGearSnapshot(cast, state.settings);
+        set((st) => ({
+          casts: st.casts.filter((c) => c.id !== castId),
           logs: [
-            ...state.logs,
+            ...st.logs,
             {
               id: makeId(),
-              rodId,
-              rodName: rod.name,
-              type: 're-bait',
-              presentations: rod.presentations || [],
-              hooks: rod.hooks || [],
-              feedBait: rod.feedBait || null,
+              castId,
+              castLabel: cast.label,
+              ...gear,
+              type: 'no-action',
+              presentations: cast.presentations || [],
+              hooks: cast.hooks || [],
+              feedBait: normalizeFeedBait(cast.feedBait),
               species: null,
               weight: null,
-              castTime: rod.castTime,
+              castTime: cast.castTime,
               timestamp: new Date().toISOString(),
             },
           ],
         }));
       },
+
+      recast: (castId) => {
+        const state = get();
+        const cast = state.casts.find((c) => c.id === castId);
+        if (!cast) return;
+        const gear = resolveGearSnapshot(cast, state.settings);
+        set((st) => ({
+          casts: st.casts.map((c) =>
+            c.id === castId ? { ...c, isActive: true, castTime: new Date().toISOString() } : c
+          ),
+          logs: [
+            ...st.logs,
+            {
+              id: makeId(),
+              castId,
+              castLabel: cast.label,
+              ...gear,
+              type: 'no-action',
+              presentations: cast.presentations || [],
+              hooks: cast.hooks || [],
+              feedBait: normalizeFeedBait(cast.feedBait),
+              species: null,
+              weight: null,
+              castTime: cast.castTime,
+              timestamp: new Date().toISOString(),
+            },
+          ],
+        }));
+      },
+
+      updateLog: (logId, updates) =>
+        set((state) => ({
+          logs: state.logs.map((l) => {
+            if (l.id !== logId) return l;
+            const merged = { ...l, ...updates };
+            const gear = resolveGearSnapshot(
+              {
+                setupId: merged.setupId,
+                setupName: updates.setupId !== undefined ? null : l.setupName,
+                rodId: merged.rodId,
+                rodName: updates.rodId !== undefined ? null : l.rodName,
+                reelId: merged.reelId,
+                reelName: updates.reelId !== undefined ? null : l.reelName,
+              },
+              state.settings
+            );
+            return {
+              ...merged,
+              ...gear,
+              feedBait:
+                'feedBait' in updates ? normalizeFeedBait(updates.feedBait) : l.feedBait,
+            };
+          }),
+        })),
 
       removeLog: (logId) =>
         set((state) => ({
@@ -254,8 +356,50 @@ export const useAppStore = create(
     }),
     {
       name: 'herefishy-storage',
+      version: 2,
       storage: createJSONStorage(() => Storage),
+      migrate: (persistedState, version) => {
+        if (!persistedState || typeof persistedState !== 'object') return persistedState;
+        if (version < 2) {
+          const oldRods = Array.isArray(persistedState.rods) ? persistedState.rods : [];
+          const migratedCasts = oldRods
+            .filter((r) => r.isActive)
+            .map((r, idx) => ({
+              id: r.id || makeId(),
+              label: r.name || `Cast ${idx + 1}`,
+              setupId: r.setupId || null,
+              rodId: r.equipment?.rod || null,
+              reelId: r.equipment?.reel || null,
+              presentations: r.presentations || [],
+              hooks: r.hooks || [],
+              feedBait: normalizeFeedBait(r.feedBait),
+              alarmMinutes: r.alarmMinutes || null,
+              isActive: true,
+              castTime: r.castTime || new Date().toISOString(),
+            }));
+
+          const oldLogs = Array.isArray(persistedState.logs) ? persistedState.logs : [];
+          const migratedLogs = oldLogs.map((l) => ({
+            ...l,
+            castId: l.castId || l.rodId || null,
+            castLabel: l.castLabel || l.rodName || 'Cast',
+            setupId: l.setupId || null,
+            setupName: l.setupName || null,
+            rodId: l.equipment?.rod || null,
+            rodName: l.rodName || null,
+            type: l.type === 're-bait' ? 'no-action' : l.type,
+            feedBait: normalizeFeedBait(l.feedBait),
+          }));
+
+          const { rods: _removed, ...rest } = persistedState;
+          return {
+            ...rest,
+            casts: Array.isArray(persistedState.casts) ? persistedState.casts : migratedCasts,
+            logs: migratedLogs,
+          };
+        }
+        return persistedState;
+      },
     }
   )
 );
-

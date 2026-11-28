@@ -1,4 +1,4 @@
-import { HashRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
+import { HashRouter, Routes, Route, Link, Navigate, useLocation } from 'react-router-dom';
 import { EnabledModules } from './registry';
 import * as Icons from 'lucide-react';
 
@@ -53,17 +53,11 @@ export default function App() {
         <Navigation />
         <main style={{ flex: 1, padding: 24, overflow: 'auto', background: '#0a1929' }}>
           <Routes>
-            <Route
-              path="/"
-              element={
-                <div style={{ color: '#90a4ae', fontSize: 16 }}>
-                  Select a module from the sidebar to get started.
-                </div>
-              }
-            />
+            <Route path="/" element={<Navigate to={`/${EnabledModules[0].id}`} replace />} />
             {EnabledModules.map((mod) => (
               <Route key={mod.id} path={`/${mod.id}`} element={<mod.component />} />
             ))}
+            <Route path="*" element={<Navigate to={`/${EnabledModules[0].id}`} replace />} />
           </Routes>
         </main>
       </div>
