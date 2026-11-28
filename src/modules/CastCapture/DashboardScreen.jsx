@@ -1,6 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+  useWindowDimensions,
+} from 'react-native';
 import { useAppStore } from '../../store/useAppStore';
+import { DashboardBlocks } from '../../blocks/registry';
 
 function useTimer(t, alarmMinutes) {
   const [e, setE] = useState({ time: '--:--:--', isOverdue: false });
@@ -401,7 +410,11 @@ export default function DashboardScreen() {
   const updateLog = useAppStore((st) => st.updateLog);
   const removeLog = useAppStore((st) => st.removeLog);
 
+  const { width } = useWindowDimensions();
+  const isWideLayout = width >= 1024;
   const scrollRef = useRef(null);
+  const blockPrefs = settings.blocks || { weather: true, 'ai-assistant': true };
+  const visibleBlocks = DashboardBlocks.filter((b) => blockPrefs[b.id] !== false);
   const [expandedId, setExpandedId] = useState(null);
   const [showDrawer, setShowDrawer] = useState(false);
   const [showMoreDetails, setShowMoreDetails] = useState(false);
@@ -756,13 +769,15 @@ export default function DashboardScreen() {
   };
 
   return (
-    <ScrollView ref={scrollRef} contentContainerStyle={s.container}>
-      <View style={s.headerRow}>
-        <Text style={s.pageTitle}>Dashboard</Text>
-        <View style={s.profileIcon}>
-          <Text style={s.profileIconText}>🎣</Text>
-        </View>
-      </View>
+    <ScrollView ref={scrollRef} contentContainerStyle={s.pageContainer}>
+      <View style={[s.layoutGrid, isWideLayout && s.layoutGridWide]}>
+        <View style={s.mainColumn}>
+          <View style={s.headerRow}>
+            <Text style={s.pageTitle}>Dashboard</Text>
+            <View style={s.profileIcon}>
+              <Text style={s.profileIconText}>🎣</Text>
+            </View>
+          </View>
 
       {/* 1-Tap Cast Bar */}
       <View style={s.quickCastBar}>
@@ -1319,12 +1334,28 @@ export default function DashboardScreen() {
           </View>
         );
       })}
+        </View>
+
+        {visibleBlocks.length > 0 && (
+          <View style={[s.blocksRail, isWideLayout && s.blocksRailWide]}>
+            {visibleBlocks.map((block) => {
+              const BlockComponent = block.component;
+              return <BlockComponent key={block.id} />;
+            })}
+          </View>
+        )}
+      </View>
     </ScrollView>
   );
 }
 
 const s = StyleSheet.create({
-  container: { padding: 20, maxWidth: 800 },
+  pageContainer: { padding: 20 },
+  layoutGrid: { flexDirection: 'column', gap: 20 },
+  layoutGridWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 24 },
+  mainColumn: { flex: 1, maxWidth: 800, minWidth: 0 },
+  blocksRail: { width: '100%' },
+  blocksRailWide: { width: 360, flexShrink: 0 },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

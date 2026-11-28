@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { useSearchParams } from 'react-router-dom';
 import { useAppStore } from '../../store/useAppStore';
+import { AI_PROVIDERS, getProviderMeta, testAiConnection } from '../../services/aiService';
+import { DashboardBlocks } from '../../blocks/registry';
 
 function Section({ title, children }) {
   return (
@@ -143,8 +146,36 @@ export default function SettingsScreen() {
   const removeEquipment = useAppStore((s) => s.removeEquipment);
   const addSetup = useAppStore((s) => s.addSetup);
   const removeSetup = useAppStore((s) => s.removeSetup);
+  const updateAiSettings = useAppStore((s) => s.updateAiSettings);
+  const toggleBlock = useAppStore((s) => s.toggleBlock);
 
-  const [activeTab, setActiveTab] = useState('presentations');
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'presentations');
+  const [showKey, setShowKey] = useState(false);
+  const [testingAi, setTestingAi] = useState(false);
+  const [testResult, setTestResult] = useState(null);
+
+  useEffect(() => {
+    const requested = searchParams.get('tab');
+    if (requested) setActiveTab(requested);
+  }, [searchParams]);
+
+  const aiConfig = settings.ai || { provider: 'gemini', model: 'gemini-2.5-flash', apiKey: '', baseUrl: '' };
+  const providerMeta = getProviderMeta(aiConfig.provider);
+  const blockPrefs = settings.blocks || { weather: true, 'ai-assistant': true };
+
+  const handleTestAi = async () => {
+    setTestingAi(true);
+    setTestResult(null);
+    try {
+      const reply = await testAiConnection(aiConfig);
+      setTestResult({ ok: true, message: `Success: ${reply}` });
+    } catch (err) {
+      setTestResult({ ok: false, message: err?.message || 'Connection failed.' });
+    } finally {
+      setTestingAi(false);
+    }
+  };
 
   const tabs = [
     { key: 'presentations', label: 'Presentations' },
@@ -153,6 +184,8 @@ export default function SettingsScreen() {
     { key: 'floaties', label: 'Floaties' },
     { key: 'equipment', label: 'Equipment' },
     { key: 'setups', label: 'Setups' },
+    { key: 'ai', label: 'AI Provider' },
+    { key: 'blocks', label: 'Dashboard Blocks' },
   ];
 
   return (
@@ -257,6 +290,133 @@ export default function SettingsScreen() {
           </Section>
         </>
       )}
+
+      {activeTab === 'ai' && (
+        <Section title="AI Provider (Bring Your Own Key)">
+          <View style={styles.formCard}>
+            <View style={styles.pickerRow}>
+              <Text style={styles.pickerLabel}>Provider:</Text>
+              <MiniSelect
+                value={aiConfig.provider}
+                onChange={(providerId) => {
+                  const nextMeta = getProviderMeta(providerId);
+                  setTestResult(null);
+                  updateAiSettings({
+                    provider: providerId,
+                    model: nextMeta.defaultModel,
+                  });
+                }}
+                options={AI_PROVIDERS.map((p) => ({ value: p.id, label: p.name }))}
+              />
+            </View>
+            <Text style={styles.helperNote}>{providerMeta.note}</Text>
+
+            <View style={styles.pickerRow}>
+              <Text style={styles.pickerLabel}>Model:</Text>
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder={providerMeta.defaultModel}
+                placeholderTextColor="#607d8b"
+                value={aiConfig.model || ''}
+                onChangeText={(model) => updateAiSettings({ model })}
+              />
+            </View>
+
+            {aiConfig.provider === 'custom' && (
+              <View style={styles.pickerRow}>
+                <Text style={styles.pickerLabel}>URL:</Text>
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  placeholder="http://localhost:11434/v1/chat/completions"
+                  placeholderTextColor="#607d8b"
+                  value={aiConfig.baseUrl || ''}
+                  onChangeText={(baseUrl) => updateAiSettings({ baseUrl })}
+                />
+              </View>
+            )}
+
+            <View style={styles.pickerRow}>
+              <Text style={styles.pickerLabel}>API Key:</Text>
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder={providerMeta.requiresKey ? 'Paste your API key...' : 'Optional for local endpoints'}
+                placeholderTextColor="#607d8b"
+                secureTextEntry={!showKey}
+                value={aiConfig.apiKey || ''}
+                onChangeText={(apiKey) => updateAiSettings({ apiKey })}
+              />
+              <TouchableOpacity
+                style={styles.toggleKeyBtn}
+                onPress={() => setShowKey((v) => !v)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.toggleKeyText}>{showKey ? 'Hide' : 'Show'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.aiActionRow}>
+              <TouchableOpacity
+                style={[styles.addBtn, { marginLeft: 0 }]}
+                onPress={handleTestAi}
+                disabled={testingAi}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.addBtnText}>
+                  {testingAi ? 'Testing...' : 'Test Connection'}
+                </Text>
+              </TouchableOpacity>
+              {Boolean(aiConfig.apiKey) && (
+                <TouchableOpacity
+                  style={styles.clearKeyBtn}
+                  onPress={() => {
+                    updateAiSettings({ apiKey: '' });
+                    setTestResult(null);
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.removeText}>Clear Key</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {testResult && (
+              <Text style={[styles.testMsg, testResult.ok ? styles.testOk : styles.testErr]}>
+                {testResult.message}
+              </Text>
+            )}
+
+            <Text style={styles.privacyNote}>
+              Your API key is stored only in this browser&apos;s localStorage and sent directly from
+              your device to the provider you select.
+            </Text>
+          </View>
+        </Section>
+      )}
+
+      {activeTab === 'blocks' && (
+        <Section title="Dashboard Right-Rail Blocks">
+          <View style={styles.list}>
+            {DashboardBlocks.map((block) => {
+              const enabled = blockPrefs[block.id] !== false;
+              return (
+                <View key={block.id} style={styles.itemRow}>
+                  <View style={{ flex: 1, paddingRight: 12 }}>
+                    <Text style={styles.itemText}>{block.title}</Text>
+                    <Text style={styles.blockDesc}>{block.description}</Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.blockToggleBtn, enabled ? styles.blockToggleOn : styles.blockToggleOff]}
+                    onPress={() => toggleBlock(block.id)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.blockToggleText}>{enabled ? 'Visible' : 'Hidden'}</Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </View>
+        </Section>
+      )}
     </ScrollView>
   );
 }
@@ -335,4 +495,25 @@ const styles = StyleSheet.create({
   miniOptionActive: { backgroundColor: 'rgba(0,172,193,0.15)' },
   miniOptionText: { color: '#e0e0e0', fontSize: 14 },
   miniOptionTextActive: { color: '#00acc1', fontWeight: '600' },
+
+  helperNote: { color: '#90a4ae', fontSize: 12, marginBottom: 12, lineHeight: 17 },
+  toggleKeyBtn: {
+    marginLeft: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 8,
+    backgroundColor: '#1e3a5f',
+  },
+  toggleKeyText: { color: '#00acc1', fontSize: 12, fontWeight: '600' },
+  aiActionRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 },
+  clearKeyBtn: { paddingHorizontal: 10, paddingVertical: 8 },
+  testMsg: { fontSize: 12, marginTop: 10, lineHeight: 17 },
+  testOk: { color: '#66bb6a' },
+  testErr: { color: '#ef5350' },
+  privacyNote: { color: '#607d8b', fontSize: 11, marginTop: 12, lineHeight: 16 },
+  blockDesc: { color: '#90a4ae', fontSize: 12, marginTop: 3 },
+  blockToggleBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6 },
+  blockToggleOn: { backgroundColor: '#2e7d32' },
+  blockToggleOff: { backgroundColor: '#455a64' },
+  blockToggleText: { color: '#fff', fontSize: 12, fontWeight: '700' },
 });

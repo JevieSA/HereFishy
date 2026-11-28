@@ -76,6 +76,16 @@ const defaultSettings = {
     ],
     setups: [],
   },
+  ai: {
+    provider: 'gemini',
+    model: 'gemini-2.5-flash',
+    apiKey: '',
+    baseUrl: '',
+  },
+  blocks: {
+    weather: true,
+    'ai-assistant': true,
+  },
 };
 
 export const useAppStore = create(
@@ -84,6 +94,36 @@ export const useAppStore = create(
       casts: [],
       logs: [],
       settings: defaultSettings,
+      weather: null,
+      weatherVenueId: 'vaal-dam',
+
+      setWeather: (weather) => set({ weather }),
+      setWeatherVenueId: (weatherVenueId) => set({ weatherVenueId }),
+
+      updateAiSettings: (updates) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            ai: {
+              ...(state.settings.ai || defaultSettings.ai),
+              ...updates,
+            },
+          },
+        })),
+
+      toggleBlock: (blockId) =>
+        set((state) => {
+          const current = state.settings.blocks || defaultSettings.blocks;
+          return {
+            settings: {
+              ...state.settings,
+              blocks: {
+                ...current,
+                [blockId]: current[blockId] === false ? true : false,
+              },
+            },
+          };
+        }),
 
       // ---- Settings ----
       addPresentationStyle: (name) =>
@@ -356,12 +396,13 @@ export const useAppStore = create(
     }),
     {
       name: 'herefishy-storage',
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => Storage),
       migrate: (persistedState, version) => {
         if (!persistedState || typeof persistedState !== 'object') return persistedState;
+        let next = persistedState;
         if (version < 2) {
-          const oldRods = Array.isArray(persistedState.rods) ? persistedState.rods : [];
+          const oldRods = Array.isArray(next.rods) ? next.rods : [];
           const migratedCasts = oldRods
             .filter((r) => r.isActive)
             .map((r, idx) => ({
@@ -378,7 +419,7 @@ export const useAppStore = create(
               castTime: r.castTime || new Date().toISOString(),
             }));
 
-          const oldLogs = Array.isArray(persistedState.logs) ? persistedState.logs : [];
+          const oldLogs = Array.isArray(next.logs) ? next.logs : [];
           const migratedLogs = oldLogs.map((l) => ({
             ...l,
             castId: l.castId || l.rodId || null,
@@ -391,14 +432,33 @@ export const useAppStore = create(
             feedBait: normalizeFeedBait(l.feedBait),
           }));
 
-          const { rods: _removed, ...rest } = persistedState;
-          return {
+          const { rods: _removed, ...rest } = next;
+          next = {
             ...rest,
-            casts: Array.isArray(persistedState.casts) ? persistedState.casts : migratedCasts,
+            casts: Array.isArray(next.casts) ? next.casts : migratedCasts,
             logs: migratedLogs,
           };
         }
-        return persistedState;
+        if (version < 3) {
+          next = {
+            ...next,
+            weather: next.weather || null,
+            weatherVenueId: next.weatherVenueId || 'vaal-dam',
+            settings: {
+              ...defaultSettings,
+              ...(next.settings || {}),
+              ai: {
+                ...defaultSettings.ai,
+                ...(next.settings?.ai || {}),
+              },
+              blocks: {
+                ...defaultSettings.blocks,
+                ...(next.settings?.blocks || {}),
+              },
+            },
+          };
+        }
+        return next;
       },
     }
   )
