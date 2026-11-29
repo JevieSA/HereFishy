@@ -9,6 +9,58 @@ function makeId() {
   return String(Date.now()) + Math.random().toString(36).slice(2);
 }
 
+export function normalizeTackleItem(item, defaultCategory = 'bait') {
+  if (typeof item === 'string') {
+    return {
+      id: makeId(),
+      name: item.trim() || 'Unnamed',
+      brand: '',
+      category: defaultCategory,
+      color: '',
+      notes: '',
+      imageId: null,
+      inStock: true,
+      createdAt: new Date().toISOString(),
+    };
+  }
+  const obj = item && typeof item === 'object' ? item : {};
+  const category =
+    obj.category === 'dip' || obj.category === 'floatie' || obj.category === 'bait'
+      ? obj.category
+      : defaultCategory;
+  return {
+    id: obj.id || makeId(),
+    name: (obj.name || '').trim() || 'Unnamed',
+    brand: (obj.brand || '').trim(),
+    category,
+    color: (obj.color || '').trim(),
+    notes: (obj.notes || '').trim(),
+    imageId: obj.imageId || null,
+    inStock: obj.inStock !== false,
+    createdAt: obj.createdAt || new Date().toISOString(),
+  };
+}
+
+export function normalizeTackleList(list, defaultCategory) {
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => normalizeTackleItem(item, defaultCategory));
+}
+
+export function isAiConfigured(settings) {
+  const ai = settings?.ai;
+  if (!ai) return false;
+  if (ai.provider === 'custom') {
+    return Boolean((ai.baseUrl || '').trim());
+  }
+  return Boolean((ai.apiKey || '').trim());
+}
+
+function getSettingsKeyForCategory(category) {
+  if (category === 'dip') return 'dips';
+  if (category === 'floatie') return 'floatieTypes';
+  return 'baits';
+}
+
 function normalizeFeedBait(feedBait) {
   if (!feedBait) return null;
   let dips = Array.isArray(feedBait.dips) ? feedBait.dips.filter((d) => d && (d.id || d.name)) : [];
@@ -78,10 +130,12 @@ const defaultSettings = {
   },
   ai: {
     provider: 'gemini',
-    model: 'gemini-2.5-flash',
+    planTier: 'free',
     apiKey: '',
     baseUrl: '',
+    modelOverrides: {},
   },
+  aiPromptsSilenced: false,
   blocks: {
     weather: true,
     'ai-assistant': true,
@@ -96,6 +150,10 @@ export const useAppStore = create(
       settings: defaultSettings,
       weather: null,
       weatherVenueId: 'vaal-dam',
+      stagedTacklePhoto: null,
+
+      setStagedTacklePhoto: (photo) => set({ stagedTacklePhoto: photo || null }),
+      clearStagedTacklePhoto: () => set({ stagedTacklePhoto: null }),
 
       setWeather: (weather) => set({ weather }),
       setWeatherVenueId: (weatherVenueId) => set({ weatherVenueId }),
@@ -108,6 +166,47 @@ export const useAppStore = create(
               ...(state.settings.ai || defaultSettings.ai),
               ...updates,
             },
+          },
+        })),
+
+      setAiPlanTier: (planTier) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            ai: {
+              ...(state.settings.ai || defaultSettings.ai),
+              planTier: planTier === 'paid' ? 'paid' : 'free',
+            },
+          },
+        })),
+
+      setAiModelOverride: (providerId, planTier, modelId) =>
+        set((state) => {
+          const prevAi = state.settings.ai || defaultSettings.ai;
+          const prevOverrides = prevAi.modelOverrides || {};
+          const prevProvider = prevOverrides[providerId] || {};
+          return {
+            settings: {
+              ...state.settings,
+              ai: {
+                ...prevAi,
+                modelOverrides: {
+                  ...prevOverrides,
+                  [providerId]: {
+                    ...prevProvider,
+                    [planTier]: modelId,
+                  },
+                },
+              },
+            },
+          };
+        }),
+
+      setAiPromptsSilenced: (silenced) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            aiPromptsSilenced: Boolean(silenced),
           },
         })),
 
@@ -141,11 +240,14 @@ export const useAppStore = create(
           },
         })),
 
-      addBait: (name, category) =>
+      addBait: (name, category = 'bait') =>
         set((state) => ({
           settings: {
             ...state.settings,
-            baits: [...state.settings.baits, { id: makeId(), name: name.trim(), category }],
+            baits: [
+              ...state.settings.baits,
+              normalizeTackleItem({ name, category: category === 'trace' ? 'bait' : category }, 'bait'),
+            ],
           },
         })),
       removeBait: (id) =>
@@ -160,7 +262,7 @@ export const useAppStore = create(
         set((state) => ({
           settings: {
             ...state.settings,
-            dips: [...state.settings.dips, { id: makeId(), name: name.trim() }],
+            dips: [...state.settings.dips, normalizeTackleItem({ name }, 'dip')],
           },
         })),
       removeDip: (id) =>
@@ -175,7 +277,10 @@ export const useAppStore = create(
         set((state) => ({
           settings: {
             ...state.settings,
-            floatieTypes: [...state.settings.floatieTypes, { id: makeId(), name: name.trim() }],
+            floatieTypes: [
+              ...state.settings.floatieTypes,
+              normalizeTackleItem({ name }, 'floatie'),
+            ],
           },
         })),
       removeFloatieType: (id) =>
@@ -185,6 +290,52 @@ export const useAppStore = create(
             floatieTypes: state.settings.floatieTypes.filter((f) => f.id !== id),
           },
         })),
+
+      addTackleItem: (item) => {
+        const normalized = normalizeTackleItem(item, item?.category || 'bait');
+        const key = getSettingsKeyForCategory(normalized.category);
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            [key]: [...(state.settings[key] || []), normalized],
+          },
+        }));
+        return normalized;
+      },
+
+      updateTackleItem: (category, id, updates) => {
+        const key = getSettingsKeyForCategory(category);
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            [key]: (state.settings[key] || []).map((item) =>
+              item.id === id ? normalizeTackleItem({ ...item, ...updates, id }, category) : item
+            ),
+          },
+        }));
+      },
+
+      toggleTackleInStock: (category, id) => {
+        const key = getSettingsKeyForCategory(category);
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            [key]: (state.settings[key] || []).map((item) =>
+              item.id === id ? { ...item, inStock: item.inStock === false } : item
+            ),
+          },
+        }));
+      },
+
+      removeTackleItem: (category, id) => {
+        const key = getSettingsKeyForCategory(category);
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            [key]: (state.settings[key] || []).filter((item) => item.id !== id),
+          },
+        }));
+      },
 
       addEquipment: (type, name) =>
         set((state) => ({
@@ -264,7 +415,22 @@ export const useAppStore = create(
             if ('feedBait' in updates) {
               next.feedBait = normalizeFeedBait(updates.feedBait);
             }
-            return next;
+            if (version < 4) {
+          next = {
+            ...next,
+            settings: {
+              ...defaultSettings,
+              ...(next.settings || {}),
+              baits: normalizeTackleList(next.settings?.baits || defaultSettings.baits, 'bait'),
+              dips: normalizeTackleList(next.settings?.dips || defaultSettings.dips, 'dip'),
+              floatieTypes: normalizeTackleList(
+                next.settings?.floatieTypes || defaultSettings.floatieTypes,
+                'floatie'
+              ),
+            },
+          };
+        }
+        return next;
           }),
         })),
 
@@ -397,7 +563,7 @@ export const useAppStore = create(
     }),
     {
       name: 'herefishy-storage',
-      version: 3,
+      version: 4,
       storage: createJSONStorage(() => Storage),
       migrate: (persistedState, version) => {
         if (!persistedState || typeof persistedState !== 'object') return persistedState;
@@ -456,6 +622,21 @@ export const useAppStore = create(
                 ...defaultSettings.blocks,
                 ...(next.settings?.blocks || {}),
               },
+            },
+          };
+        }
+        if (version < 4) {
+          next = {
+            ...next,
+            settings: {
+              ...defaultSettings,
+              ...(next.settings || {}),
+              baits: normalizeTackleList(next.settings?.baits || defaultSettings.baits, 'bait'),
+              dips: normalizeTackleList(next.settings?.dips || defaultSettings.dips, 'dip'),
+              floatieTypes: normalizeTackleList(
+                next.settings?.floatieTypes || defaultSettings.floatieTypes,
+                'floatie'
+              ),
             },
           };
         }

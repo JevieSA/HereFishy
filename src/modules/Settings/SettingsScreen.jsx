@@ -1,15 +1,83 @@
-import { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { useState, useEffect, useRef } from 'react';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Image } from 'react-native';
 import { useSearchParams } from 'react-router-dom';
 import { useAppStore } from '../../store/useAppStore';
 import { AI_PROVIDERS, getProviderMeta, testAiConnection } from '../../services/aiService';
 import { DashboardBlocks } from '../../blocks/registry';
+import { compressImageFile } from '../../utils/imageCompression';
+import { scanTackleImage } from '../../services/tackleScanner';
+import { saveTackleImage, getTackleImage, deleteTackleImage } from '../../services/tackleboxMedia';
+import TackleScanReviewModal from '../../components/TackleScanReviewModal';
 
 function Section({ title, children }) {
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>{title}</Text>
       {children}
+    </View>
+  );
+}
+
+function TackleThumbnail({ imageId }) {
+  const [uri, setUri] = useState(null);
+  useEffect(() => {
+    let active = true;
+    if (!imageId) {
+      setUri(null);
+      return;
+    }
+    getTackleImage(imageId)
+      .then((res) => {
+        if (active) setUri(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [imageId]);
+
+  if (!uri) return null;
+  return <Image source={{ uri }} style={styles.tackleThumb} resizeMode="cover" />;
+}
+
+function TackleItemList({ items, category, onToggleStock, onRemove }) {
+  return (
+    <View style={styles.list}>
+      {items.length === 0 && <Text style={styles.empty}>None configured yet.</Text>}
+      {items.map((item) => {
+        const inStock = item.inStock !== false;
+        const meta = [item.brand, item.color].filter(Boolean).join(' • ');
+        return (
+          <View key={item.id} style={[styles.itemRow, !inStock && styles.itemRowOut]}>
+            <View style={styles.tackleLeft}>
+              <TackleThumbnail imageId={item.imageId} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.itemText} numberOfLines={1}>
+                  {item.name}
+                </Text>
+                {meta ? <Text style={styles.tackleMeta}>{meta}</Text> : null}
+                {item.notes ? (
+                  <Text style={styles.tackleNotes} numberOfLines={1}>
+                    {item.notes}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+            <View style={styles.tackleActions}>
+              <TouchableOpacity
+                style={[styles.stockPill, inStock ? styles.stockIn : styles.stockOut]}
+                onPress={() => onToggleStock(category, item.id)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.stockPillText}>{inStock ? 'In Stock' : 'Out'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => onRemove(category, item.id, item.imageId)} activeOpacity={0.8}>
+                <Text style={styles.removeText}>Remove</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -146,22 +214,221 @@ export default function SettingsScreen() {
   const removeEquipment = useAppStore((s) => s.removeEquipment);
   const addSetup = useAppStore((s) => s.addSetup);
   const removeSetup = useAppStore((s) => s.removeSetup);
+  const addTackleItem = useAppStore((s) => s.addTackleItem);
+  const toggleTackleInStock = useAppStore((s) => s.toggleTackleInStock);
+  const removeTackleItem = useAppStore((s) => s.removeTackleItem);
+  const setStagedTacklePhoto = useAppStore((s) => s.setStagedTacklePhoto);
+  const clearStagedTacklePhoto = useAppStore((s) => s.clearStagedTacklePhoto);
+  const setAiPlanTier = useAppStore((s) => s.setAiPlanTier);
+  const setAiModelOverride = useAppStore((s) => s.setAiModelOverride);
+  const setAiPromptsSilenced = useAppStore((s) => s.setAiPromptsSilenced);
   const updateAiSettings = useAppStore((s) => s.updateAiSettings);
   const toggleBlock = useAppStore((s) => s.toggleBlock);
 
   const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'presentations');
   const [showKey, setShowKey] = useState(false);
+  const [showAdvancedAi, setShowAdvancedAi] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [testResult, setTestResult] = useState(null);
+
+  const fileInputRef = useRef(null);
+  const [scanState, setScanState] = useState({
+    visible: false,
+    imageDataUrl: null,
+    detectedItems: [],
+    scanMessage: '',
+    scanning: false,
+    defaultCategory: 'dip',
+    statusStep: '',
+    error: '',
+  });
+
+  const PENDING_SCAN_KEY = 'herefishy_pending_scan';
+  const PENDING_IMAGE_ID = 'pending-scan-image';
+
+  // Restore pending scan if the mobile browser reloaded after returning from camera
+  useEffect(() => {
+    let active = true;
+    try {
+      const raw = window.sessionStorage?.getItem(PENDING_SCAN_KEY);
+      if (!raw) return;
+      const pending = JSON.parse(raw);
+      getTackleImage(PENDING_IMAGE_ID)
+        .then((dataUrl) => {
+          if (!active || !dataUrl) return;
+          if (pending.tab) setActiveTab(pending.tab);
+          setScanState({
+            visible: true,
+            imageDataUrl: dataUrl,
+            detectedItems: pending.detectedItems || [],
+            scanMessage: pending.scanMessage || 'Restored captured photo.',
+            scanning: false,
+            defaultCategory: pending.defaultCategory || 'dip',
+            statusStep: 'Restored pending capture after reload',
+            error: '',
+          });
+        })
+        .catch(() => {});
+    } catch (_) {
+      /* ignore */
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const clearPendingScan = () => {
+    try {
+      window.sessionStorage?.removeItem(PENDING_SCAN_KEY);
+    } catch (_) {
+      /* ignore */
+    }
+    deleteTackleImage(PENDING_IMAGE_ID).catch(() => {});
+  };
+
+  const triggerCamera = (category) => {
+    setScanState((prev) => ({
+      ...prev,
+      defaultCategory: category,
+      statusStep: 'Opening camera…',
+      error: '',
+    }));
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleFileSelected = async (e) => {
+    const inputEl = e.target;
+    const file = inputEl?.files?.[0];
+    if (!file) {
+      setScanState((prev) => ({
+        ...prev,
+        statusStep: '',
+        error: 'Camera cancelled or no photo was returned.',
+      }));
+      if (inputEl) inputEl.value = '';
+      return;
+    }
+
+    try {
+      setScanState((prev) => ({
+        ...prev,
+        statusStep: `onChange fired (${file.name || 'photo'}) — compressing…`,
+        error: '',
+      }));
+
+      const compressed = await compressImageFile(file, { maxWidth: 800, maxBytes: 150 * 1024 });
+      if (inputEl) inputEl.value = '';
+
+      // Persist immediately to survive mobile tab reloads
+      await saveTackleImage(PENDING_IMAGE_ID, compressed.dataUrl);
+      setStagedTacklePhoto({
+        imageId: PENDING_IMAGE_ID,
+        dataUrl: compressed.dataUrl,
+        defaultCategory: scanState.defaultCategory,
+      });
+      try {
+        window.sessionStorage?.setItem(
+          PENDING_SCAN_KEY,
+          JSON.stringify({
+            tab: activeTab,
+            defaultCategory: scanState.defaultCategory,
+            detectedItems: [],
+            scanMessage: 'Photo ready to review.',
+          })
+        );
+      } catch (_) {
+        /* ignore */
+      }
+
+      setScanState((prev) => ({
+        ...prev,
+        visible: true,
+        imageDataUrl: compressed.dataUrl,
+        detectedItems: [],
+        scanMessage: 'Scanning label…',
+        scanning: true,
+        statusStep: 'Opening review modal…',
+        error: '',
+      }));
+
+      const scanRes = await scanTackleImage(compressed.dataUrl);
+      try {
+        window.sessionStorage?.setItem(
+          PENDING_SCAN_KEY,
+          JSON.stringify({
+            tab: activeTab,
+            defaultCategory: scanState.defaultCategory,
+            detectedItems: scanRes.items || [],
+            scanMessage: scanRes.message || '',
+          })
+        );
+      } catch (_) {
+        /* ignore */
+      }
+
+      setScanState((prev) => ({
+        ...prev,
+        detectedItems: scanRes.items || [],
+        scanMessage: scanRes.message || '',
+        scanning: false,
+        statusStep: '',
+      }));
+    } catch (err) {
+      if (inputEl) inputEl.value = '';
+      setScanState((prev) => ({
+        ...prev,
+        visible: false,
+        scanning: false,
+        statusStep: '',
+        error: err?.message || 'Could not process selected photo.',
+      }));
+    }
+  };
+
+  const handleSaveScannedItems = async (items) => {
+    let imageId = null;
+    if (scanState.imageDataUrl) {
+      imageId = `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await saveTackleImage(imageId, scanState.imageDataUrl);
+    }
+    items.forEach((item) => {
+      addTackleItem({
+        ...item,
+        imageId,
+        inStock: true,
+      });
+    });
+    clearPendingScan();
+    clearStagedTacklePhoto();
+    setScanState((prev) => ({
+      ...prev,
+      visible: false,
+      imageDataUrl: null,
+      detectedItems: [],
+      statusStep: '',
+      error: '',
+    }));
+  };
+
+  const handleRemoveTackle = (category, id, imageId) => {
+    removeTackleItem(category, id);
+    if (imageId) {
+      deleteTackleImage(imageId).catch(() => {});
+    }
+  };
 
   useEffect(() => {
     const requested = searchParams.get('tab');
     if (requested) setActiveTab(requested);
   }, [searchParams]);
 
-  const aiConfig = settings.ai || { provider: 'gemini', model: 'gemini-2.5-flash', apiKey: '', baseUrl: '' };
+  const aiConfig = settings.ai || { provider: 'gemini', planTier: 'free', apiKey: '', baseUrl: '' };
   const providerMeta = getProviderMeta(aiConfig.provider);
+  const aiPromptsSilenced = Boolean(settings.aiPromptsSilenced);
   const blockPrefs = settings.blocks || { weather: true, 'ai-assistant': true };
 
   const handleTestAi = async () => {
@@ -219,37 +486,67 @@ export default function SettingsScreen() {
 
       {activeTab === 'baits' && (
         <Section title="Available Baits">
+          <TouchableOpacity
+            style={styles.snapBtn}
+            onPress={() => triggerCamera('bait')}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.snapBtnText}>📷 Snap &amp; Stock Bait</Text>
+          </TouchableOpacity>
+          {scanState.statusStep ? <Text style={styles.scanStatus}>{scanState.statusStep}</Text> : null}
+          {scanState.error ? <Text style={styles.scanError}>{scanState.error}</Text> : null}
           <AddRow
             placeholder="Bait name..."
             extraInput={{ placeholder: 'Category (bait/trace/feed)', defaultValue: 'bait' }}
             onAdd={addBait}
           />
-          <ItemList
+          <TackleItemList
             items={settings.baits}
-            onRemove={removeBait}
-            renderLabel={(b) => `${b.name} (${b.category})`}
+            category="bait"
+            onToggleStock={toggleTackleInStock}
+            onRemove={handleRemoveTackle}
           />
         </Section>
       )}
 
       {activeTab === 'dips' && (
         <Section title="Available Dips">
+          <TouchableOpacity
+            style={styles.snapBtn}
+            onPress={() => triggerCamera('dip')}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.snapBtnText}>📷 Snap &amp; Stock Dip</Text>
+          </TouchableOpacity>
+          {scanState.statusStep ? <Text style={styles.scanStatus}>{scanState.statusStep}</Text> : null}
+          {scanState.error ? <Text style={styles.scanError}>{scanState.error}</Text> : null}
           <AddRow placeholder="New dip..." onAdd={addDip} />
-          <ItemList
+          <TackleItemList
             items={settings.dips}
-            onRemove={removeDip}
-            renderLabel={(d) => d.name}
+            category="dip"
+            onToggleStock={toggleTackleInStock}
+            onRemove={handleRemoveTackle}
           />
         </Section>
       )}
 
       {activeTab === 'floaties' && (
         <Section title="Floatie Types">
+          <TouchableOpacity
+            style={styles.snapBtn}
+            onPress={() => triggerCamera('floatie')}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.snapBtnText}>📷 Snap &amp; Stock Floatie</Text>
+          </TouchableOpacity>
+          {scanState.statusStep ? <Text style={styles.scanStatus}>{scanState.statusStep}</Text> : null}
+          {scanState.error ? <Text style={styles.scanError}>{scanState.error}</Text> : null}
           <AddRow placeholder="New floatie type..." onAdd={addFloatieType} />
-          <ItemList
+          <TackleItemList
             items={settings.floatieTypes}
-            onRemove={removeFloatieType}
-            renderLabel={(f) => f.name}
+            category="floatie"
+            onToggleStock={toggleTackleInStock}
+            onRemove={handleRemoveTackle}
           />
         </Section>
       )}
@@ -299,12 +596,8 @@ export default function SettingsScreen() {
               <MiniSelect
                 value={aiConfig.provider}
                 onChange={(providerId) => {
-                  const nextMeta = getProviderMeta(providerId);
                   setTestResult(null);
-                  updateAiSettings({
-                    provider: providerId,
-                    model: nextMeta.defaultModel,
-                  });
+                  updateAiSettings({ provider: providerId });
                 }}
                 options={AI_PROVIDERS.map((p) => ({ value: p.id, label: p.name }))}
               />
@@ -312,14 +605,30 @@ export default function SettingsScreen() {
             <Text style={styles.helperNote}>{providerMeta.note}</Text>
 
             <View style={styles.pickerRow}>
-              <Text style={styles.pickerLabel}>Model:</Text>
-              <TextInput
-                style={[styles.input, { flex: 1 }]}
-                placeholder={providerMeta.defaultModel}
-                placeholderTextColor="#607d8b"
-                value={aiConfig.model || ''}
-                onChangeText={(model) => updateAiSettings({ model })}
-              />
+              <Text style={styles.pickerLabel}>Plan Tier:</Text>
+              <View style={{ flex: 1, flexDirection: 'row', gap: 8 }}>
+                {[
+                  { key: 'free', label: 'Free Tier' },
+                  { key: 'paid', label: 'Paid Tier' },
+                ].map((tier) => {
+                  const active = (aiConfig.planTier || 'free') === tier.key;
+                  return (
+                    <TouchableOpacity
+                      key={tier.key}
+                      style={[styles.tierPill, active && styles.tierPillActive]}
+                      onPress={() => {
+                        setTestResult(null);
+                        setAiPlanTier(tier.key);
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.tierPillText, active && styles.tierPillTextActive]}>
+                        {tier.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
 
             {aiConfig.provider === 'custom' && (
@@ -389,6 +698,46 @@ export default function SettingsScreen() {
               Your API key is stored only in this browser&apos;s localStorage and sent directly from
               your device to the provider you select.
             </Text>
+
+            <TouchableOpacity
+              style={{ marginTop: 12 }}
+              onPress={() => setShowAdvancedAi((v) => !v)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.toggleKeyText}>
+                {showAdvancedAi ? '▼ Hide Advanced Model Override' : '▶ Advanced: Override Model ID'}
+              </Text>
+            </TouchableOpacity>
+            {showAdvancedAi && (
+              <View style={[styles.pickerRow, { marginTop: 10, marginBottom: 0 }]}>
+                <Text style={styles.pickerLabel}>Override:</Text>
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  placeholder="Leave blank for automatic tier model"
+                  placeholderTextColor="#607d8b"
+                  value={aiConfig.modelOverrides?.[aiConfig.provider]?.[aiConfig.planTier || 'free'] || ''}
+                  onChangeText={(val) =>
+                    setAiModelOverride(aiConfig.provider, aiConfig.planTier || 'free', val)
+                  }
+                />
+              </View>
+            )}
+          </View>
+
+          <View style={styles.itemRow}>
+            <View style={{ flex: 1, paddingRight: 12 }}>
+              <Text style={styles.itemText}>Disable / Silence AI Features &amp; Setup Prompts</Text>
+              <Text style={styles.blockDesc}>
+                Turn off AI nudges and prompts across the app. You can re-enable this anytime.
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={[styles.blockToggleBtn, aiPromptsSilenced ? styles.blockToggleOff : styles.blockToggleOn]}
+              onPress={() => setAiPromptsSilenced(!aiPromptsSilenced)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.blockToggleText}>{aiPromptsSilenced ? 'Silenced' : 'Enabled'}</Text>
+            </TouchableOpacity>
           </View>
         </Section>
       )}
@@ -417,6 +766,37 @@ export default function SettingsScreen() {
           </View>
         </Section>
       )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleFileSelected}
+        style={{ display: 'none' }}
+      />
+
+      <TackleScanReviewModal
+        visible={scanState.visible}
+        imageDataUrl={scanState.imageDataUrl}
+        detectedItems={scanState.detectedItems}
+        scanMessage={scanState.scanMessage}
+        scanning={scanState.scanning}
+        defaultCategory={scanState.defaultCategory}
+        onSave={handleSaveScannedItems}
+        onCancel={() => {
+          clearPendingScan();
+    clearStagedTacklePhoto();
+          setScanState((prev) => ({
+            ...prev,
+            visible: false,
+            imageDataUrl: null,
+            detectedItems: [],
+            statusStep: '',
+          }));
+        }}
+        onRetake={() => triggerCamera(scanState.defaultCategory)}
+      />
     </ScrollView>
   );
 }
@@ -516,4 +896,47 @@ const styles = StyleSheet.create({
   blockToggleOn: { backgroundColor: '#2e7d32' },
   blockToggleOff: { backgroundColor: '#455a64' },
   blockToggleText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+
+  snapBtn: {
+    backgroundColor: '#1e3a5f',
+    borderWidth: 1,
+    borderColor: 'rgba(0,188,212,0.4)',
+    borderRadius: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  snapBtnText: { color: '#00acc1', fontSize: 14, fontWeight: '700' },
+  scanStatus: { color: '#00acc1', fontSize: 12, marginBottom: 8 },
+  scanError: { color: '#ef5350', fontSize: 12, marginBottom: 8 },
+  itemRowOut: { opacity: 0.65 },
+  tackleLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
+  tackleThumb: {
+    width: 42,
+    height: 42,
+    borderRadius: 6,
+    backgroundColor: '#0d2137',
+    borderWidth: 1,
+    borderColor: 'rgba(0,188,212,0.2)',
+  },
+  tackleMeta: { color: '#90a4ae', fontSize: 12, marginTop: 2 },
+  tackleNotes: { color: '#607d8b', fontSize: 11, marginTop: 1 },
+  tackleActions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: 8 },
+  stockPill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
+  stockIn: { backgroundColor: '#2e7d32' },
+  stockOut: { backgroundColor: '#455a64' },
+  stockPillText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  tierPill: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: '#0d2137',
+    borderWidth: 1,
+    borderColor: 'rgba(0,188,212,0.2)',
+    alignItems: 'center',
+  },
+  tierPillActive: { backgroundColor: '#00acc1', borderColor: '#00acc1' },
+  tierPillText: { color: '#90a4ae', fontSize: 13, fontWeight: '600' },
+  tierPillTextActive: { color: '#fff' },
 });

@@ -1,43 +1,39 @@
+import { getActiveModelCatalog } from '../config/aiModels';
+
 export const AI_PROVIDERS = [
   {
     id: 'gemini',
     name: 'Google Gemini',
-    defaultModel: 'gemini-2.5-flash',
     requiresKey: true,
     note: 'Works directly from the browser (CORS-enabled). Free personal API keys available in Google AI Studio.',
   },
   {
     id: 'openai',
     name: 'OpenAI',
-    defaultModel: 'gpt-4o-mini',
     requiresKey: true,
     note: 'Uses your OpenAI API key directly from this browser.',
   },
   {
     id: 'openrouter',
     name: 'OpenRouter',
-    defaultModel: 'google/gemini-2.0-flash-001',
     requiresKey: true,
     note: 'Single API key for Claude, GPT, Gemini, DeepSeek, and Llama models.',
   },
   {
     id: 'groq',
     name: 'Groq',
-    defaultModel: 'llama-3.3-70b-versatile',
     requiresKey: true,
     note: 'Very fast OpenAI-compatible inference with a free tier.',
   },
   {
     id: 'anthropic',
     name: 'Anthropic Claude',
-    defaultModel: 'claude-3-5-haiku-latest',
     requiresKey: true,
     note: 'Direct browser BYOK mode (sends anthropic-dangerous-direct-browser-access header).',
   },
   {
     id: 'custom',
     name: 'Custom (OpenAI-Compatible / Ollama)',
-    defaultModel: 'llama3.2',
     requiresKey: false,
     note: 'Point to any OpenAI-compatible chat/completions URL (e.g. local Ollama or your own proxy).',
   },
@@ -47,39 +43,81 @@ export function getProviderMeta(providerId) {
   return AI_PROVIDERS.find((p) => p.id === providerId) || AI_PROVIDERS[0];
 }
 
+export function resolveModelForPlan(providerId, planTier = 'free', modelOverrides = {}) {
+  const tier = planTier === 'paid' ? 'paid' : 'free';
+  const override = modelOverrides?.[providerId]?.[tier];
+  if (typeof override === 'string' && override.trim()) {
+    return override.trim();
+  }
+  const catalog = getActiveModelCatalog();
+  const entry = catalog[providerId]?.[tier] || catalog.gemini.free;
+  return typeof entry === 'string' ? entry : entry.primary;
+}
+
+export function resolveFallbackModelForPlan(providerId, planTier = 'free') {
+  const tier = planTier === 'paid' ? 'paid' : 'free';
+  const catalog = getActiveModelCatalog();
+  const entry = catalog[providerId]?.[tier];
+  if (!entry || typeof entry === 'string') return null;
+  return entry.fallback || null;
+}
+
+function isModelDeprecatedOrNotFoundError(err) {
+  if (!(err instanceof AiProviderError)) return false;
+  if (err.status === 404) return true;
+  if (err.status === 400) {
+    const msg = (err.message || '').toLowerCase();
+    return (
+      msg.includes('model') &&
+      (msg.includes('not found') ||
+        msg.includes('deprecated') ||
+        msg.includes('retired') ||
+        msg.includes('invalid') ||
+        msg.includes('does not exist') ||
+        msg.includes('unsupported'))
+    );
+  }
+  return false;
+}
+
+export class AiProviderError extends Error {
+  constructor({ message, status = null, code = null, retryAfter = null, providerName = 'AI Provider', planTier = 'free' }) {
+    super(message);
+    this.name = 'AiProviderError';
+    this.status = status;
+    this.code = code;
+    this.retryAfter = retryAfter;
+    this.providerName = providerName;
+    this.planTier = planTier;
+  }
+}
+
+async function parseProviderError(res, providerName, planTier) {
+  const retryAfter = res.headers?.get?.('Retry-After') || null;
+  const data = await res.json().catch(() => ({}));
+  const rawMessage =
+    data?.error?.message || data?.message || `Provider returned HTTP ${res.status}.`;
+  const code = data?.error?.code || data?.error?.status || null;
+  return new AiProviderError({
+    message: rawMessage,
+    status: res.status,
+    code,
+    retryAfter,
+    providerName,
+    planTier,
+  });
+}
+
 function summarizeSessionStats(logs = []) {
   if (!logs.length) return 'No completed casts logged yet.';
   const catches = logs.filter((l) => l.type === 'catch').length;
   const blanks = logs.length - catches;
-
-  const dipCounts = new Map();
-  logs.forEach((l) => {
-    const isCatch = l.type === 'catch';
-    const dips = Array.isArray(l.feedBait?.dips)
-      ? l.feedBait.dips.map((d) => d.name).filter(Boolean)
-      : l.feedBait?.dipName
-      ? [l.feedBait.dipName]
-      : [];
-    dips.forEach((name) => {
-      const cur = dipCounts.get(name) || { catches: 0, casts: 0 };
-      cur.casts += 1;
-      if (isCatch) cur.catches += 1;
-      dipCounts.set(name, cur);
-    });
-  });
-
-  const dipSummary = Array.from(dipCounts.entries())
-    .map(([name, c]) => `${name}: ${c.catches}/${c.casts} catches`)
-    .join('; ');
-
-  return `${logs.length} completed casts (${catches} catches, ${blanks} no-action).${
-    dipSummary ? ` Dip performance: ${dipSummary}.` : ''
-  }`;
+  return `${logs.length} completed casts (${catches} catches, ${blanks} no-action).`;
 }
 
 export function buildFishingSystemPrompt({ weather, settings, casts = [], logs = [] }) {
   const weatherLine = weather
-    ? `${weather.locationName}: ${weather.tempC}°C (${weather.conditionLabel}), Wind ${weather.windKmh} km/h ${weather.windDir}, Pressure ${weather.pressureHpa} hPa (${weather.pressureTrend}, ${weather.pressureDelta >= 0 ? '+' : ''}${weather.pressureDelta} hPa), Cloud ${weather.cloudCover}%, Moon: ${weather.moon?.name} (${weather.moon?.illumination}%).`
+    ? `${weather.locationName}: ${weather.tempC}°C (${weather.conditionLabel}), Wind ${weather.windKmh} km/h ${weather.windDir}, Pressure ${weather.pressureHpa} hPa (${weather.pressureTrend}).`
     : 'Weather not loaded yet.';
 
   const baits = (settings?.baits || []).map((b) => b.name).join(', ') || 'None';
@@ -95,17 +133,14 @@ export function buildFishingSystemPrompt({ weather, settings, casts = [], logs =
             const mins = c.castTime
               ? Math.max(0, Math.round((Date.now() - new Date(c.castTime).getTime()) / 60000))
               : 0;
-            const dipNames = (c.feedBait?.dips || []).map((d) => d.name).join('+');
-            const rig = [c.feedBait?.baitName, dipNames].filter(Boolean).join(' / ') || 'no bait logged';
-            return `${c.label} (${mins}m in water, ${rig})`;
+            return `${c.label} (${mins}m in water)`;
           })
           .join('; ')
       : 'None in the water.';
 
   return [
-    'You are an experienced South African fishing guide embedded inside the HereFishy app.',
-    'You specialize in SA freshwater (Papgooi, Specimen carp, bass, barbel, yellowfish) and SA coastal angling.',
-    'Keep answers concise, practical for someone sitting at the swim (bullet points, max ~120 words unless asked for detail).',
+    'You are an experienced fishing guide embedded inside the HereFishy app.',
+    'Keep answers concise and practical for someone sitting at the water (bullet points, max ~120 words).',
     'Prioritize baits, dips, and floaties the angler actually owns in their tackle box below.',
     '',
     `Current conditions: ${weatherLine}`,
@@ -118,7 +153,7 @@ export function buildFishingSystemPrompt({ weather, settings, casts = [], logs =
   ].join('\n');
 }
 
-async function callGemini({ apiKey, model, systemPrompt, messages }) {
+async function callGemini({ apiKey, model, planTier, systemPrompt, messages }) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -136,16 +171,16 @@ async function callGemini({ apiKey, model, systemPrompt, messages }) {
       contents,
     }),
   });
-  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data?.error?.message || `Gemini API error (${res.status})`);
+    throw await parseProviderError(res, 'Google Gemini', planTier);
   }
+  const data = await res.json().catch(() => ({}));
   const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
   if (!text) throw new Error('Gemini returned an empty response.');
   return text.trim();
 }
 
-async function callAnthropic({ apiKey, model, systemPrompt, messages }) {
+async function callAnthropic({ apiKey, model, planTier, systemPrompt, messages }) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -161,16 +196,16 @@ async function callAnthropic({ apiKey, model, systemPrompt, messages }) {
       messages: messages.map((m) => ({ role: m.role, content: m.content })),
     }),
   });
-  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data?.error?.message || `Anthropic API error (${res.status})`);
+    throw await parseProviderError(res, 'Anthropic Claude', planTier);
   }
+  const data = await res.json().catch(() => ({}));
   const text = data?.content?.map((c) => c.text).join('') || '';
   if (!text) throw new Error('Claude returned an empty response.');
   return text.trim();
 }
 
-async function callOpenAiCompatible({ url, apiKey, model, systemPrompt, messages, extraHeaders = {} }) {
+async function callOpenAiCompatible({ url, apiKey, model, planTier, providerName, systemPrompt, messages, extraHeaders = {} }) {
   const headers = {
     'Content-Type': 'application/json',
     ...extraHeaders,
@@ -188,74 +223,105 @@ async function callOpenAiCompatible({ url, apiKey, model, systemPrompt, messages
       temperature: 0.7,
     }),
   });
-  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data?.error?.message || data?.message || `AI API error (${res.status})`);
+    throw await parseProviderError(res, providerName, planTier);
   }
+  const data = await res.json().catch(() => ({}));
   const text = data?.choices?.[0]?.message?.content || '';
-  if (!text) throw new Error('Provider returned an empty response.');
+  if (!text) throw new Error(`${providerName} returned an empty response.`);
   return text.trim();
 }
 
 export async function askAiProvider({ aiConfig, question, history = [], context = {} }) {
   const provider = aiConfig?.provider || 'gemini';
+  const planTier = aiConfig?.planTier === 'paid' ? 'paid' : 'free';
   const meta = getProviderMeta(provider);
-  const model = (aiConfig?.model || '').trim() || meta.defaultModel;
+  const primaryModel = resolveModelForPlan(provider, planTier, aiConfig?.modelOverrides);
+  const fallbackModel = resolveFallbackModelForPlan(provider, planTier);
   const apiKey = (aiConfig?.apiKey || '').trim();
   const customUrl = (aiConfig?.baseUrl || '').trim();
 
   if (meta.requiresKey && !apiKey) {
-    throw new Error(`No API key set for ${meta.name}. Configure it in Settings → AI Provider.`);
+    throw new AiProviderError({
+      message: `No API key set for ${meta.name}. Configure it in Settings → AI Provider.`,
+      status: 401,
+      providerName: meta.name,
+      planTier,
+    });
   }
   if (provider === 'custom' && !customUrl) {
-    throw new Error('Please enter a Custom Endpoint URL in Settings → AI Provider.');
+    throw new AiProviderError({
+      message: 'Please enter a Custom Endpoint URL in Settings → AI Provider.',
+      status: 400,
+      providerName: meta.name,
+      planTier,
+    });
   }
 
   const systemPrompt = buildFishingSystemPrompt(context);
   const recentHistory = history.slice(-6).map((m) => ({ role: m.role, content: m.content }));
   const messages = [...recentHistory, { role: 'user', content: question.trim() }];
 
-  if (provider === 'gemini') {
-    return callGemini({ apiKey, model, systemPrompt, messages });
-  }
-  if (provider === 'anthropic') {
-    return callAnthropic({ apiKey, model, systemPrompt, messages });
-  }
-  if (provider === 'openai') {
+  const invokeWithModel = async (model) => {
+    if (provider === 'gemini') {
+      return callGemini({ apiKey, model, planTier, systemPrompt, messages });
+    }
+    if (provider === 'anthropic') {
+      return callAnthropic({ apiKey, model, planTier, systemPrompt, messages });
+    }
+    if (provider === 'openai') {
+      return callOpenAiCompatible({
+        url: 'https://api.openai.com/v1/chat/completions',
+        apiKey,
+        model,
+        planTier,
+        providerName: meta.name,
+        systemPrompt,
+        messages,
+      });
+    }
+    if (provider === 'openrouter') {
+      return callOpenAiCompatible({
+        url: 'https://openrouter.ai/api/v1/chat/completions',
+        apiKey,
+        model,
+        planTier,
+        providerName: meta.name,
+        systemPrompt,
+        messages,
+        extraHeaders: { 'X-Title': 'HereFishy' },
+      });
+    }
+    if (provider === 'groq') {
+      return callOpenAiCompatible({
+        url: 'https://api.groq.com/openai/v1/chat/completions',
+        apiKey,
+        model,
+        planTier,
+        providerName: meta.name,
+        systemPrompt,
+        messages,
+      });
+    }
     return callOpenAiCompatible({
-      url: 'https://api.openai.com/v1/chat/completions',
+      url: customUrl,
       apiKey,
       model,
+      planTier,
+      providerName: meta.name,
       systemPrompt,
       messages,
     });
+  };
+
+  try {
+    return await invokeWithModel(primaryModel);
+  } catch (err) {
+    if (fallbackModel && fallbackModel !== primaryModel && isModelDeprecatedOrNotFoundError(err)) {
+      return await invokeWithModel(fallbackModel);
+    }
+    throw err;
   }
-  if (provider === 'openrouter') {
-    return callOpenAiCompatible({
-      url: 'https://openrouter.ai/api/v1/chat/completions',
-      apiKey,
-      model,
-      systemPrompt,
-      messages,
-      extraHeaders: { 'X-Title': 'HereFishy' },
-    });
-  }
-  if (provider === 'groq') {
-    return callOpenAiCompatible({
-      url: 'https://api.groq.com/openai/v1/chat/completions',
-      apiKey,
-      model,
-      systemPrompt,
-      messages,
-    });
-  }
-  return callOpenAiCompatible({
-    url: customUrl,
-    apiKey,
-    model,
-    systemPrompt,
-    messages,
-  });
 }
 
 export async function testAiConnection(aiConfig) {

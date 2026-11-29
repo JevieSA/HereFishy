@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useAppStore } from '../../store/useAppStore';
 import { DashboardBlocks } from '../../blocks/registry';
+import { useIsMobileApp } from '../../utils/device';
 
 function useTimer(t, alarmMinutes) {
   const [e, setE] = useState({ time: '--:--:--', isOverdue: false });
@@ -411,6 +412,7 @@ export default function DashboardScreen() {
   const updateLog = useAppStore((st) => st.updateLog);
   const removeLog = useAppStore((st) => st.removeLog);
 
+  const isMobileApp = useIsMobileApp();
   const scrollRef = useRef(null);
   const blockPrefs = settings.blocks || { weather: true, 'ai-assistant': true };
   const visibleBlocks = DashboardBlocks.filter((b) => blockPrefs[b.id] !== false);
@@ -450,6 +452,160 @@ export default function DashboardScreen() {
   const savedSetups = settings.equipment?.setups || [];
   const equipmentRods = settings.equipment?.rods || [];
   const activeCasts = casts.filter((c) => c.isActive);
+
+  const DASH_PENDING_SCAN_KEY = 'herefishy_dash_pending_scan';
+  const DASH_PENDING_IMG_ID = 'dash-pending-scan-image';
+
+  useEffect(() => {
+    let active = true;
+    try {
+      const raw = window.sessionStorage?.getItem(DASH_PENDING_SCAN_KEY);
+      if (!raw) return;
+      const pending = JSON.parse(raw);
+      getTackleImage(DASH_PENDING_IMG_ID)
+        .then((dataUrl) => {
+          if (!active || !dataUrl) return;
+          setScanState({
+            visible: true,
+            imageDataUrl: dataUrl,
+            detectedItems: pending.detectedItems || [],
+            scanMessage: pending.scanMessage || 'Restored captured photo.',
+            scanning: false,
+            statusStep: '',
+            error: '',
+          });
+        })
+        .catch(() => {});
+    } catch (_) {
+      /* ignore */
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const clearDashPendingScan = () => {
+    try {
+      window.sessionStorage?.removeItem(DASH_PENDING_SCAN_KEY);
+    } catch (_) {
+      /* ignore */
+    }
+    deleteTackleImage(DASH_PENDING_IMG_ID).catch(() => {});
+  };
+
+  const openDashCamera = () => {
+    setScanState((prev) => ({ ...prev, statusStep: 'Opening camera…', error: '' }));
+    if (scanInputRef.current) {
+      scanInputRef.current.value = '';
+      scanInputRef.current.click();
+    }
+  };
+
+  const handleSnapTacklePress = () => {
+    const aiCfg = settings.ai || {};
+    const hasAi =
+      aiCfg.provider === 'custom'
+        ? Boolean((aiCfg.baseUrl || '').trim())
+        : Boolean((aiCfg.apiKey || '').trim());
+    if (!hasAi && !settings.aiPromptSilenced) {
+      setShowAiPrompt(true);
+      return;
+    }
+    openDashCamera();
+  };
+
+  const handleDashFileSelected = async (e) => {
+    const inputEl = e.target;
+    const file = inputEl?.files?.[0];
+    if (!file) {
+      setScanState((prev) => ({
+        ...prev,
+        statusStep: '',
+        error: 'Camera cancelled or no photo was returned.',
+      }));
+      if (inputEl) inputEl.value = '';
+      return;
+    }
+    try {
+      setScanState((prev) => ({ ...prev, statusStep: 'Compressing photo…', error: '' }));
+      const compressed = await compressImageFile(file, { maxWidth: 800, maxBytes: 150 * 1024 });
+      if (inputEl) inputEl.value = '';
+
+      await saveTackleImage(DASH_PENDING_IMG_ID, compressed.dataUrl);
+      try {
+        window.sessionStorage?.setItem(
+          DASH_PENDING_SCAN_KEY,
+          JSON.stringify({ detectedItems: [], scanMessage: 'Photo ready to review.' })
+        );
+      } catch (_) {
+        /* ignore */
+      }
+
+      setScanState((prev) => ({
+        ...prev,
+        visible: true,
+        imageDataUrl: compressed.dataUrl,
+        detectedItems: [],
+        scanMessage: 'Scanning label…',
+        scanning: true,
+        statusStep: '',
+        error: '',
+      }));
+
+      const scanRes = await scanTackleImage(compressed.dataUrl);
+      try {
+        window.sessionStorage?.setItem(
+          DASH_PENDING_SCAN_KEY,
+          JSON.stringify({
+            detectedItems: scanRes.items || [],
+            scanMessage: scanRes.message || '',
+          })
+        );
+      } catch (_) {
+        /* ignore */
+      }
+
+      setScanState((prev) => ({
+        ...prev,
+        detectedItems: scanRes.items || [],
+        scanMessage: scanRes.message || '',
+        scanning: false,
+      }));
+    } catch (err) {
+      if (inputEl) inputEl.value = '';
+      setScanState((prev) => ({
+        ...prev,
+        visible: false,
+        scanning: false,
+        statusStep: '',
+        error: err?.message || 'Could not process selected photo.',
+      }));
+    }
+  };
+
+  const handleSaveDashScannedItems = async (items) => {
+    let imageId = null;
+    if (scanState.imageDataUrl) {
+      imageId = `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await saveTackleImage(imageId, scanState.imageDataUrl);
+    }
+    items.forEach((item) => {
+      addTackleItem({
+        ...item,
+        imageId,
+        inStock: true,
+      });
+    });
+    clearDashPendingScan();
+    setScanState((prev) => ({
+      ...prev,
+      visible: false,
+      imageDataUrl: null,
+      detectedItems: [],
+      statusStep: '',
+      error: '',
+    }));
+  };
 
   const toggleExpand = useCallback((id) => setExpandedId((p) => (p === id ? null : id)), []);
 
@@ -799,7 +955,7 @@ export default function DashboardScreen() {
   return (
     <>
       <ScrollView ref={scrollRef} contentContainerStyle={s.pageContainer}>
-        <View style={s.layoutGrid}>
+        <View style={[s.layoutGrid, !isMobileApp && s.layoutGridWide]}>
           <View style={s.mainColumn}>
             <View style={s.headerRow}>
               <Text style={s.pageTitle}>Dashboard</Text>
@@ -1334,7 +1490,7 @@ export default function DashboardScreen() {
           </View>
 
           {visibleBlocks.length > 0 && (
-            <View style={s.blocksRail}>
+            <View style={[s.blocksRail, !isMobileApp && s.blocksRailWide]}>
               {visibleBlocks.map((block) => {
                 const BlockComponent = block.component;
                 return <BlockComponent key={block.id} />;
@@ -1839,6 +1995,11 @@ const s = StyleSheet.create({
   modalConfirm: { backgroundColor: '#e65100', marginRight: 0 },
   modalCancelText: { color: '#e0e0e0', fontWeight: '600' },
   modalConfirmText: { color: '#fff', fontWeight: '700' },
+  aiPromptBody: { color: '#cfd8dc', fontSize: 14, lineHeight: 20, marginBottom: 16 },
+  aiPromptActions: { gap: 10 },
+  aiPromptPrimary: { backgroundColor: '#00acc1', marginRight: 0 },
+  silenceBtn: { paddingVertical: 8, alignItems: 'center' },
+  silenceBtnText: { color: '#90a4ae', fontSize: 13, fontWeight: '600' },
 
   logCard: {
     backgroundColor: '#132f4c',

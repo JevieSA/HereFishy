@@ -52,18 +52,29 @@ select {
 .app-shell {
   width: 100%;
   max-width: 480px;
-  min-height: 100dvh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   background: #0a1929;
   padding-top: env(safe-area-inset-top);
   box-shadow: 0 0 40px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+@media (orientation: landscape) and (max-height: 600px) {
+  .app-shell {
+    max-width: 100%;
+  }
 }
 
 .app-main {
   flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
 }
 
@@ -92,4 +103,55 @@ select {
   text-decoration: none;
   font-size: 11px;
   border-radius: 8px;
+}
+
+/* Desktop Website Shell */
+.web-shell {
+  width: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: row;
+  background: #0a1929;
+  overflow: hidden;
+}
+
+.web-sidebar {
+  width: 220px;
+  flex-shrink: 0;
+  background: #0d2137;
+  padding: 24px;
+  min-height: 100dvh;
+  border-right: 1px solid rgba(0, 188, 212, 0.2);
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+}
+
+.web-brand {
+  font-size: 22px;
+  margin: 0 0 32px 0;
+  color: #e0e0e0;
+}
+
+.web-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  text-decoration: none;
+  font-size: 15px;
+}
+
+.web-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
 }
