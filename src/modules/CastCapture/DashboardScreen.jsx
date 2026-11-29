@@ -7,7 +7,6 @@ import {
   StyleSheet,
   ScrollView,
   Modal,
-  useWindowDimensions,
 } from 'react-native';
 import { useAppStore } from '../../store/useAppStore';
 import { DashboardBlocks } from '../../blocks/registry';
@@ -223,6 +222,7 @@ function CastCard({
                 <TextInput
                   style={s.alarmInput}
                   keyboardType="numeric"
+                  inputMode="numeric"
                   placeholder="Min"
                   placeholderTextColor="#607d8b"
                   value={alarmInput}
@@ -411,8 +411,6 @@ export default function DashboardScreen() {
   const updateLog = useAppStore((st) => st.updateLog);
   const removeLog = useAppStore((st) => st.removeLog);
 
-  const { width } = useWindowDimensions();
-  const isWideLayout = width >= 1024;
   const scrollRef = useRef(null);
   const blockPrefs = settings.blocks || { weather: true, 'ai-assistant': true };
   const visibleBlocks = DashboardBlocks.filter((b) => blockPrefs[b.id] !== false);
@@ -801,7 +799,7 @@ export default function DashboardScreen() {
   return (
     <>
       <ScrollView ref={scrollRef} contentContainerStyle={s.pageContainer}>
-        <View style={[s.layoutGrid, isWideLayout && s.layoutGridWide]}>
+        <View style={s.layoutGrid}>
           <View style={s.mainColumn}>
             <View style={s.headerRow}>
               <Text style={s.pageTitle}>Dashboard</Text>
@@ -1336,7 +1334,7 @@ export default function DashboardScreen() {
           </View>
 
           {visibleBlocks.length > 0 && (
-            <View style={[s.blocksRail, isWideLayout && s.blocksRailWide]}>
+            <View style={s.blocksRail}>
               {visibleBlocks.map((block) => {
                 const BlockComponent = block.component;
                 return <BlockComponent key={block.id} />;
