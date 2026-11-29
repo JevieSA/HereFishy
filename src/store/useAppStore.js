@@ -281,7 +281,7 @@ export const useAppStore = create(
         })),
 
       // ---- Cast Outcomes & Logging ----
-      logCatch: (castId, species, weight) => {
+      logCatch: (castId, species, weight, length) => {
         const state = get();
         const cast = state.casts.find((c) => c.id === castId);
         if (!cast) return;
@@ -301,6 +301,7 @@ export const useAppStore = create(
               feedBait: normalizeFeedBait(cast.feedBait),
               species: species || null,
               weight: weight || null,
+              length: length || null,
               castTime: cast.castTime,
               timestamp: new Date().toISOString(),
             },

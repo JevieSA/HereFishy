@@ -251,6 +251,11 @@ export default function LogbookScreen() {
                     <Text style={styles.weightText}>{log.weight} kg</Text>
                   </View>
                 ) : null}
+                {isCatch && log.length ? (
+                  <View style={styles.lengthBadge}>
+                    <Text style={styles.weightText}>{log.length} cm</Text>
+                  </View>
+                ) : null}
                 <View style={[styles.outcomeBadge, isCatch ? styles.outcomeCatch : styles.outcomeNoAction]}>
                   <Text style={styles.outcomeBadgeText}>{isCatch ? 'Catch' : 'No Action'}</Text>
                 </View>
@@ -328,6 +333,7 @@ const styles = StyleSheet.create({
   catchSubLabel: { fontSize: 12, color: '#90a4ae', marginTop: 2 },
   badgesRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   weightBadge: { backgroundColor: '#e65100', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },
+  lengthBadge: { backgroundColor: '#1e3a5f', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },
   weightText: { color: '#fff', fontWeight: '700', fontSize: 12 },
   outcomeBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
   outcomeCatch: { backgroundColor: '#2e7d32' },

@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  Modal,
   useWindowDimensions,
 } from 'react-native';
 import { useAppStore } from '../../store/useAppStore';
@@ -424,9 +425,11 @@ export default function DashboardScreen() {
     type: 'no-action',
     species: '',
     weight: '',
+    length: '',
   });
   const [catchCastId, setCatchCastId] = useState(null);
   const [catchWeight, setCatchWeight] = useState('');
+  const [catchLength, setCatchLength] = useState('');
   const [catchSpecies, setCatchSpecies] = useState('');
 
   const [form, setForm] = useState({
@@ -569,18 +572,42 @@ export default function DashboardScreen() {
   const handleCatch = (castId) => {
     setCatchCastId(castId);
     setCatchWeight('');
+    setCatchLength('');
     setCatchSpecies('');
   };
 
   const confirmCatch = () => {
     if (!catchCastId) return;
-    logCatch(catchCastId, catchSpecies.trim() || null, catchWeight ? parseFloat(catchWeight) : null);
+    const parsedWeight = catchWeight ? parseFloat(catchWeight) : null;
+    const parsedLength = catchLength ? parseFloat(catchLength) : null;
+    logCatch(
+      catchCastId,
+      catchSpecies.trim() || null,
+      parsedWeight && !isNaN(parsedWeight) ? parsedWeight : null,
+      parsedLength && !isNaN(parsedLength) ? parsedLength : null
+    );
     if (expandedId === catchCastId) setExpandedId(null);
     if (editCastId === catchCastId) resetDrawer();
     setCatchCastId(null);
     setCatchWeight('');
+    setCatchLength('');
     setCatchSpecies('');
   };
+
+  const pastSpecies = Array.from(
+    new Set(
+      logs
+        .slice()
+        .reverse()
+        .map((l) => (l.species || '').trim())
+        .filter(Boolean)
+    )
+  );
+  const speciesQuery = catchSpecies.trim().toLowerCase();
+  const speciesSuggestions = pastSpecies
+    .filter((sp) => !speciesQuery || sp.toLowerCase().includes(speciesQuery))
+    .filter((sp) => sp.toLowerCase() !== speciesQuery)
+    .slice(0, 6);
 
   const recentLogs = logs.slice().reverse().slice(0, 10);
 
@@ -598,19 +625,19 @@ export default function DashboardScreen() {
     setHooks(
       castHooks.length > 0
         ? castHooks.map((h) => ({
-            floaties:
-              (h.floaties || []).length > 0
-                ? h.floaties.map((f) => ({ typeId: f.typeId || '' }))
-                : [{ typeId: '' }],
-            hairRigged: Boolean(h.hairRigged),
-          }))
+          floaties:
+            (h.floaties || []).length > 0
+              ? h.floaties.map((f) => ({ typeId: f.typeId || '' }))
+              : [{ typeId: '' }],
+          hairRigged: Boolean(h.hairRigged),
+        }))
         : [{ floaties: [{ typeId: '' }], hairRigged: false }]
     );
     const existingDipIds = Array.isArray(cast.feedBait?.dips)
       ? cast.feedBait.dips.map((d) => d.id).filter(Boolean)
       : cast.feedBait?.dipId
-      ? [cast.feedBait.dipId]
-      : [];
+        ? [cast.feedBait.dipId]
+        : [];
     setFeedBait({
       baitId: cast.feedBait?.baitId || '',
       dipIds: existingDipIds,
@@ -635,19 +662,19 @@ export default function DashboardScreen() {
     setHooks(
       logHooks.length > 0
         ? logHooks.map((h) => ({
-            floaties:
-              (h.floaties || []).length > 0
-                ? h.floaties.map((f) => ({ typeId: f.typeId || '' }))
-                : [{ typeId: '' }],
-            hairRigged: Boolean(h.hairRigged),
-          }))
+          floaties:
+            (h.floaties || []).length > 0
+              ? h.floaties.map((f) => ({ typeId: f.typeId || '' }))
+              : [{ typeId: '' }],
+          hairRigged: Boolean(h.hairRigged),
+        }))
         : [{ floaties: [{ typeId: '' }], hairRigged: false }]
     );
     const existingDipIds = Array.isArray(log.feedBait?.dips)
       ? log.feedBait.dips.map((d) => d.id).filter(Boolean)
       : log.feedBait?.dipId
-      ? [log.feedBait.dipId]
-      : [];
+        ? [log.feedBait.dipId]
+        : [];
     setFeedBait({
       baitId: log.feedBait?.baitId || '',
       dipIds: existingDipIds,
@@ -656,6 +683,7 @@ export default function DashboardScreen() {
       type: log.type === 'catch' ? 'catch' : 'no-action',
       species: log.species || '',
       weight: log.weight != null ? String(log.weight) : '',
+      length: log.length != null ? String(log.length) : '',
     });
     setEditCastId(null);
     setEditLogId(log.id);
@@ -672,7 +700,7 @@ export default function DashboardScreen() {
     setQuickSetup({ name: '', rodId: '', reelId: '', lineThickness: '', lineType: '' });
     setEditCastId(null);
     setEditLogId(null);
-    setEditLogOutcome({ type: 'no-action', species: '', weight: '' });
+    setEditLogOutcome({ type: 'no-action', species: '', weight: '', length: '' });
     setShowDrawer(false);
     setShowMoreDetails(false);
     setShowQuickSetup(false);
@@ -707,12 +735,12 @@ export default function DashboardScreen() {
     const feedBaitPayload =
       feedBait.baitId || selectedDips.length > 0
         ? {
-            baitId: feedBait.baitId || null,
-            baitName: feedBait.baitId
-              ? (settings.baits || []).find((b) => b.id === feedBait.baitId)?.name || 'Feed'
-              : null,
-            dips: selectedDips,
-          }
+          baitId: feedBait.baitId || null,
+          baitName: feedBait.baitId
+            ? (settings.baits || []).find((b) => b.id === feedBait.baitId)?.name || 'Feed'
+            : null,
+          dips: selectedDips,
+        }
         : null;
 
     return {
@@ -747,6 +775,7 @@ export default function DashboardScreen() {
     const payload = buildCastPayload(existing?.castLabel || existing?.rodName || 'Cast');
     const isCatch = editLogOutcome.type === 'catch';
     const parsedWeight = editLogOutcome.weight ? parseFloat(editLogOutcome.weight) : null;
+    const parsedLength = editLogOutcome.length ? parseFloat(editLogOutcome.length) : null;
     updateLog(editLogId, {
       castLabel: payload.label,
       setupId: payload.setupId,
@@ -758,6 +787,7 @@ export default function DashboardScreen() {
       type: isCatch ? 'catch' : 'no-action',
       species: isCatch ? editLogOutcome.species.trim() || null : null,
       weight: isCatch && !isNaN(parsedWeight) ? parsedWeight : null,
+      length: isCatch && !isNaN(parsedLength) ? parsedLength : null,
     });
     if (alsoCastAgain) {
       startCast({
@@ -769,470 +799,608 @@ export default function DashboardScreen() {
   };
 
   return (
-    <ScrollView ref={scrollRef} contentContainerStyle={s.pageContainer}>
-      <View style={[s.layoutGrid, isWideLayout && s.layoutGridWide]}>
-        <View style={s.mainColumn}>
-          <View style={s.headerRow}>
-            <Text style={s.pageTitle}>Dashboard</Text>
-            <View style={s.profileIcon}>
-              <Text style={s.profileIconText}>🎣</Text>
-            </View>
-          </View>
-
-      {/* 1-Tap Cast Bar */}
-      <View style={s.quickCastBar}>
-        <TouchableOpacity
-          style={s.quickCastPrimaryBtn}
-          onPress={() => handleQuickCast()}
-          activeOpacity={0.85}
-        >
-          <Text style={s.quickCastPrimaryText}>Cast</Text>
-        </TouchableOpacity>
-      </View>
-
-      {savedSetups.length > 0 && (
-        <View style={s.setupChipsSection}>
-          <Text style={s.setupChipsLabel}>1-TAP CAST SAVED SETUP</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={s.setupChipsRow}
-          >
-            {savedSetups.map((su) => (
-              <TouchableOpacity
-                key={su.id}
-                style={s.setupChip}
-                onPress={() => handleQuickCast(su)}
-                activeOpacity={0.8}
-              >
-                <Text style={s.setupChipText}>🎣 {su.name}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-      )}
-
-      {/* Optional Details / Custom Cast Drawer */}
-      {showDrawer && (
-        <View style={s.formCard}>
-          <View style={s.formHeaderRow}>
-            <Text style={s.formTitle}>
-              {editLogId ? 'Edit Completed Cast' : 'Edit Cast & Rig Details'}
-            </Text>
-            <TouchableOpacity onPress={resetDrawer} activeOpacity={0.8}>
-              <Text style={s.formCloseText}>✕</Text>
-            </TouchableOpacity>
-          </View>
-
-          {editLogId && (
-            <View style={s.outcomeSection}>
-              <Text style={s.formLabel}>Outcome</Text>
-              <View style={s.checkboxGroup}>
-                <TouchableOpacity
-                  style={[s.checkbox, editLogOutcome.type === 'no-action' && s.checkboxActive]}
-                  onPress={() => setEditLogOutcome((o) => ({ ...o, type: 'no-action' }))}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      s.checkboxText,
-                      editLogOutcome.type === 'no-action' && s.checkboxTextActive,
-                    ]}
-                  >
-                    No Action
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[s.checkbox, editLogOutcome.type === 'catch' && s.checkboxCatchActive]}
-                  onPress={() => setEditLogOutcome((o) => ({ ...o, type: 'catch' }))}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      s.checkboxText,
-                      editLogOutcome.type === 'catch' && s.checkboxTextActive,
-                    ]}
-                  >
-                    Catch
-                  </Text>
-                </TouchableOpacity>
+    <>
+      <ScrollView ref={scrollRef} contentContainerStyle={s.pageContainer}>
+        <View style={[s.layoutGrid, isWideLayout && s.layoutGridWide]}>
+          <View style={s.mainColumn}>
+            <View style={s.headerRow}>
+              <Text style={s.pageTitle}>Dashboard</Text>
+              <View style={s.profileIcon}>
+                <Text style={s.profileIconText}>🎣</Text>
               </View>
-              {editLogOutcome.type === 'catch' && (
+            </View>
+
+            {/* 1-Tap Cast Bar */}
+            <View style={s.quickCastBar}>
+              <TouchableOpacity
+                style={s.quickCastPrimaryBtn}
+                onPress={() => handleQuickCast()}
+                activeOpacity={0.85}
+              >
+                <Text style={s.quickCastPrimaryText}>Cast</Text>
+              </TouchableOpacity>
+            </View>
+
+            {savedSetups.length > 0 && (
+              <View style={s.setupChipsSection}>
+                <Text style={s.setupChipsLabel}>1-TAP CAST SAVED SETUP</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={s.setupChipsRow}
+                >
+                  {savedSetups.map((su) => (
+                    <TouchableOpacity
+                      key={su.id}
+                      style={s.setupChip}
+                      onPress={() => handleQuickCast(su)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={s.setupChipText}>🎣 {su.name}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
+
+            {/* Optional Details / Custom Cast Drawer */}
+            {showDrawer && (
+              <View style={s.formCard}>
+                <View style={s.formHeaderRow}>
+                  <Text style={s.formTitle}>
+                    {editLogId ? 'Edit Completed Cast' : 'Edit Cast & Rig Details'}
+                  </Text>
+                  <TouchableOpacity onPress={resetDrawer} activeOpacity={0.8}>
+                    <Text style={s.formCloseText}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {editLogId && (
+                  <View style={s.outcomeSection}>
+                    <Text style={s.formLabel}>Outcome</Text>
+                    <View style={s.checkboxGroup}>
+                      <TouchableOpacity
+                        style={[s.checkbox, editLogOutcome.type === 'no-action' && s.checkboxActive]}
+                        onPress={() => setEditLogOutcome((o) => ({ ...o, type: 'no-action' }))}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          style={[
+                            s.checkboxText,
+                            editLogOutcome.type === 'no-action' && s.checkboxTextActive,
+                          ]}
+                        >
+                          No Action
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[s.checkbox, editLogOutcome.type === 'catch' && s.checkboxCatchActive]}
+                        onPress={() => setEditLogOutcome((o) => ({ ...o, type: 'catch' }))}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          style={[
+                            s.checkboxText,
+                            editLogOutcome.type === 'catch' && s.checkboxTextActive,
+                          ]}
+                        >
+                          Catch
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                    {editLogOutcome.type === 'catch' && (
+                      <View style={s.pickerRow}>
+                        <TextInput
+                          style={[s.formInput, { flex: 2, marginBottom: 0 }]}
+                          placeholder="Species (e.g. Carp, Bass)"
+                          placeholderTextColor="#607d8b"
+                          value={editLogOutcome.species}
+                          onChangeText={(t) => setEditLogOutcome((o) => ({ ...o, species: t }))}
+                        />
+                        <TextInput
+                          style={[s.formInput, { flex: 1, marginLeft: 8, marginBottom: 0 }]}
+                          placeholder="Weight (kg)"
+                          placeholderTextColor="#607d8b"
+                          keyboardType="numeric"
+                          value={editLogOutcome.weight}
+                          onChangeText={(t) => setEditLogOutcome((o) => ({ ...o, weight: t }))}
+                        />
+                        <TextInput
+                          style={[s.formInput, { flex: 1, marginLeft: 8, marginBottom: 0 }]}
+                          placeholder="Length (cm)"
+                          placeholderTextColor="#607d8b"
+                          keyboardType="numeric"
+                          value={editLogOutcome.length}
+                          onChangeText={(t) => setEditLogOutcome((o) => ({ ...o, length: t }))}
+                        />
+                      </View>
+                    )}
+                  </View>
+                )}
+
+                <TextInput
+                  style={s.formInput}
+                  placeholder={`Cast label (optional, default: ${getNextCastLabel()})`}
+                  placeholderTextColor="#607d8b"
+                  value={form.label}
+                  onChangeText={(t) => setForm((f) => ({ ...f, label: t }))}
+                />
+
                 <View style={s.pickerRow}>
-                  <TextInput
-                    style={[s.formInput, { flex: 2, marginBottom: 0 }]}
-                    placeholder="Species (e.g. Karp, Bass)"
-                    placeholderTextColor="#607d8b"
-                    value={editLogOutcome.species}
-                    onChangeText={(t) => setEditLogOutcome((o) => ({ ...o, species: t }))}
-                  />
-                  <TextInput
-                    style={[s.formInput, { flex: 1, marginLeft: 8, marginBottom: 0 }]}
-                    placeholder="Weight (kg)"
-                    placeholderTextColor="#607d8b"
-                    keyboardType="numeric"
-                    value={editLogOutcome.weight}
-                    onChangeText={(t) => setEditLogOutcome((o) => ({ ...o, weight: t }))}
+                  <Text style={s.pickerLabel}>Setup:</Text>
+                  <SimpleSelect
+                    value={form.setupId}
+                    onChange={(v) => {
+                      const su = savedSetups.find((item) => item.id === v);
+                      setForm((f) => ({
+                        ...f,
+                        setupId: v,
+                        rodId: su?.rodId || f.rodId,
+                      }));
+                    }}
+                    placeholder="None"
+                    options={[
+                      { value: '', label: 'None' },
+                      ...savedSetups.map((su) => ({ value: su.id, label: su.name })),
+                    ]}
                   />
                 </View>
-              )}
-            </View>
-          )}
 
-          <TextInput
-            style={s.formInput}
-            placeholder={`Cast label (optional, default: ${getNextCastLabel()})`}
-            placeholderTextColor="#607d8b"
-            value={form.label}
-            onChangeText={(t) => setForm((f) => ({ ...f, label: t }))}
-          />
+                <View style={s.pickerRow}>
+                  <Text style={s.pickerLabel}>Rod:</Text>
+                  <SimpleSelect
+                    value={form.rodId}
+                    onChange={(v) => setForm((f) => ({ ...f, rodId: v }))}
+                    placeholder="Select rod..."
+                    options={[
+                      { value: '', label: 'None' },
+                      ...equipmentRods.map((r) => ({ value: r.id, label: r.name })),
+                    ]}
+                  />
+                </View>
 
-          <View style={s.pickerRow}>
-            <Text style={s.pickerLabel}>Setup:</Text>
-            <SimpleSelect
-              value={form.setupId}
-              onChange={(v) => {
-                const su = savedSetups.find((item) => item.id === v);
-                setForm((f) => ({
-                  ...f,
-                  setupId: v,
-                  rodId: su?.rodId || f.rodId,
-                }));
-              }}
-              placeholder="None"
-              options={[
-                { value: '', label: 'None' },
-                ...savedSetups.map((su) => ({ value: su.id, label: su.name })),
-              ]}
-            />
-          </View>
+                <View style={s.pickerRow}>
+                  <Text style={s.pickerLabel}>Feed Bait:</Text>
+                  <SimpleSelect
+                    value={feedBait.baitId}
+                    onChange={(v) => setFeedBait((fb) => ({ ...fb, baitId: v }))}
+                    placeholder="None"
+                    options={[
+                      { value: '', label: 'None' },
+                      ...(settings.baits || []).map((b) => ({ value: b.id, label: b.name })),
+                    ]}
+                  />
+                </View>
 
-          <View style={s.pickerRow}>
-            <Text style={s.pickerLabel}>Rod:</Text>
-            <SimpleSelect
-              value={form.rodId}
-              onChange={(v) => setForm((f) => ({ ...f, rodId: v }))}
-              placeholder="Select rod..."
-              options={[
-                { value: '', label: 'None' },
-                ...equipmentRods.map((r) => ({ value: r.id, label: r.name })),
-              ]}
-            />
-          </View>
+                <Text style={s.formLabel}>Dips (tap one or more)</Text>
+                <View style={s.checkboxGroup}>
+                  {(settings.dips || []).length === 0 && (
+                    <Text style={s.noDetailsHint}>Add dips in Settings to quick-tag casts.</Text>
+                  )}
+                  {(settings.dips || []).map((dip) => {
+                    const active = feedBait.dipIds.includes(dip.id);
+                    return (
+                      <TouchableOpacity
+                        key={dip.id}
+                        style={[s.checkbox, active && s.checkboxActive]}
+                        onPress={() => toggleDip(dip.id)}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={[s.checkboxText, active && s.checkboxTextActive]}>
+                          {active ? '☑ ' : '☐ '}
+                          {dip.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
 
-          <View style={s.pickerRow}>
-            <Text style={s.pickerLabel}>Feed Bait:</Text>
-            <SimpleSelect
-              value={feedBait.baitId}
-              onChange={(v) => setFeedBait((fb) => ({ ...fb, baitId: v }))}
-              placeholder="None"
-              options={[
-                { value: '', label: 'None' },
-                ...(settings.baits || []).map((b) => ({ value: b.id, label: b.name })),
-              ]}
-            />
-          </View>
-
-          <Text style={s.formLabel}>Dips (tap one or more)</Text>
-          <View style={s.checkboxGroup}>
-            {(settings.dips || []).length === 0 && (
-              <Text style={s.noDetailsHint}>Add dips in Settings to quick-tag casts.</Text>
-            )}
-            {(settings.dips || []).map((dip) => {
-              const active = feedBait.dipIds.includes(dip.id);
-              return (
                 <TouchableOpacity
-                  key={dip.id}
-                  style={[s.checkbox, active && s.checkboxActive]}
-                  onPress={() => toggleDip(dip.id)}
+                  style={s.moreDetailsToggle}
+                  onPress={() => setShowMoreDetails(!showMoreDetails)}
                   activeOpacity={0.8}
                 >
-                  <Text style={[s.checkboxText, active && s.checkboxTextActive]}>
-                    {active ? '☑ ' : '☐ '}
-                    {dip.name}
+                  <Text style={s.moreDetailsToggleText}>
+                    {showMoreDetails
+                      ? '▼ Hide Rig Details (Hooks, Styles, Quick Setup)'
+                      : '▶ More Rig Details (Hooks, Floaties, Styles...)'}
                   </Text>
                 </TouchableOpacity>
+
+                {showMoreDetails && (
+                  <View style={s.moreDetailsBlock}>
+                    <TouchableOpacity
+                      style={s.quickAddToggle}
+                      onPress={() => setShowQuickSetup(!showQuickSetup)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={s.quickAddToggleText}>
+                        {showQuickSetup ? '▼ Hide Quick Add Setup' : '+ Quick Add New Setup'}
+                      </Text>
+                    </TouchableOpacity>
+
+                    {showQuickSetup && (
+                      <View style={s.quickAddCard}>
+                        <Text style={s.quickAddTitle}>New Setup</Text>
+                        <TextInput
+                          style={s.formInput}
+                          placeholder="Setup name..."
+                          placeholderTextColor="#607d8b"
+                          value={quickSetup.name}
+                          onChangeText={(t) => setQuickSetup((qs) => ({ ...qs, name: t }))}
+                        />
+                        <View style={s.pickerRow}>
+                          <Text style={s.pickerLabel}>Rod:</Text>
+                          <SimpleSelect
+                            value={quickSetup.rodId}
+                            onChange={(v) => setQuickSetup((qs) => ({ ...qs, rodId: v }))}
+                            placeholder="Select rod..."
+                            options={[
+                              { value: '', label: 'None' },
+                              ...equipmentRods.map((r) => ({ value: r.id, label: r.name })),
+                            ]}
+                          />
+                        </View>
+                        <View style={s.pickerRow}>
+                          <Text style={s.pickerLabel}>Reel:</Text>
+                          <SimpleSelect
+                            value={quickSetup.reelId}
+                            onChange={(v) => setQuickSetup((qs) => ({ ...qs, reelId: v }))}
+                            placeholder="Select reel..."
+                            options={[
+                              { value: '', label: 'None' },
+                              ...(settings.equipment.reels || []).map((r) => ({
+                                value: r.id,
+                                label: r.name,
+                              })),
+                            ]}
+                          />
+                        </View>
+                        <View style={s.pickerRow}>
+                          <Text style={s.pickerLabel}>Line:</Text>
+                          <TextInput
+                            style={[s.formInput, { flex: 1, marginBottom: 0 }]}
+                            placeholder="Thickness (e.g. 0.35mm)"
+                            placeholderTextColor="#607d8b"
+                            value={quickSetup.lineThickness}
+                            onChangeText={(t) => setQuickSetup((qs) => ({ ...qs, lineThickness: t }))}
+                          />
+                          <TextInput
+                            style={[s.formInput, { flex: 1, marginLeft: 8, marginBottom: 0 }]}
+                            placeholder="Type (e.g. Mono)"
+                            placeholderTextColor="#607d8b"
+                            value={quickSetup.lineType}
+                            onChangeText={(t) => setQuickSetup((qs) => ({ ...qs, lineType: t }))}
+                          />
+                        </View>
+                        <TouchableOpacity
+                          style={s.submitBtn}
+                          onPress={handleQuickAddSetup}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={s.submitBtnText}>Save & Select Setup</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+
+                    <Text style={s.formLabel}>Presentation Styles</Text>
+                    <View style={s.checkboxGroup}>
+                      {(settings.presentationStyles || []).map((name) => (
+                        <TouchableOpacity
+                          key={name}
+                          style={[s.checkbox, form.presentations.includes(name) && s.checkboxActive]}
+                          onPress={() => togglePresentation(name)}
+                          activeOpacity={0.8}
+                        >
+                          <Text
+                            style={[
+                              s.checkboxText,
+                              form.presentations.includes(name) && s.checkboxTextActive,
+                            ]}
+                          >
+                            {form.presentations.includes(name) ? '☑ ' : '☐ '}
+                            {name}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+
+                    <Text style={s.formLabel}>Hooks</Text>
+                    {hooks.map((hook, idx) => (
+                      <View key={idx} style={s.hookCard}>
+                        <View style={s.hookCardHeader}>
+                          <Text style={s.hookCardTitle}>Hook {idx + 1}</Text>
+                          <View style={s.hookHeaderActions}>
+                            <TouchableOpacity
+                              style={[s.hairRigPill, hook.hairRigged && s.hairRigPillActive]}
+                              onPress={() => updateHook(idx, 'hairRigged', !hook.hairRigged)}
+                              activeOpacity={0.8}
+                            >
+                              <Text
+                                style={[s.hairRigText, hook.hairRigged && s.hairRigTextActive]}
+                              >
+                                {hook.hairRigged ? '☑ Hair Rig' : '☐ Hair Rig'}
+                              </Text>
+                            </TouchableOpacity>
+                            {hooks.length > 1 && (
+                              <TouchableOpacity onPress={() => removeHook(idx)} activeOpacity={0.8}>
+                                <Text style={s.removeHookText}>Remove</Text>
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        </View>
+                        <View style={s.pickerRow}>
+                          <Text style={s.pickerLabel}>Floaties:</Text>
+                          <TouchableOpacity
+                            style={s.stepperBtn}
+                            onPress={() =>
+                              setFloatieCount(idx, String(Math.max(1, (hook.floaties?.length || 1) - 1)))
+                            }
+                            activeOpacity={0.8}
+                          >
+                            <Text style={s.stepperBtnText}>-</Text>
+                          </TouchableOpacity>
+                          <TextInput
+                            style={[
+                              s.formInput,
+                              { width: 40, marginHorizontal: 4, marginBottom: 0, textAlign: 'center', padding: 6 },
+                            ]}
+                            keyboardType="numeric"
+                            value={String(hook.floaties?.length || 1)}
+                            onChangeText={(t) => setFloatieCount(idx, t)}
+                          />
+                          <TouchableOpacity
+                            style={s.stepperBtn}
+                            onPress={() =>
+                              setFloatieCount(idx, String(Math.min(3, (hook.floaties?.length || 1) + 1)))
+                            }
+                            activeOpacity={0.8}
+                          >
+                            <Text style={s.stepperBtnText}>+</Text>
+                          </TouchableOpacity>
+                          {(hook.floaties || []).map((f, fi) => (
+                            <View key={fi} style={s.floatieCell}>
+                              <SimpleSelect
+                                value={f.typeId}
+                                onChange={(v) => updateFloatieType(idx, fi, v)}
+                                placeholder={`#${fi + 1}...`}
+                                options={[
+                                  { value: '', label: 'None' },
+                                  ...(settings.floatieTypes || []).map((ft) => ({
+                                    value: ft.id,
+                                    label: ft.name,
+                                  })),
+                                ]}
+                              />
+                            </View>
+                          ))}
+                        </View>
+                      </View>
+                    ))}
+                    <TouchableOpacity style={s.addHookBtn} onPress={addHook} activeOpacity={0.8}>
+                      <Text style={s.addHookBtnText}>+ Add Another Hook</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {editLogId ? (
+                  <View style={s.drawerActionsRow}>
+                    <TouchableOpacity
+                      style={[s.submitBtn, { flex: 1 }]}
+                      onPress={() => handleSaveLogChanges(false)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={s.submitBtnText}>Save Changes</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[s.recastSaveBtn, { flex: 1 }]}
+                      onPress={() => handleSaveLogChanges(true)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={s.recastSaveBtnText}>Save &amp; Cast Again</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View style={s.drawerActionsRow}>
+                    <TouchableOpacity
+                      style={[s.submitBtn, { flex: 1 }]}
+                      onPress={handleSaveDetailsOnly}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={s.submitBtnText}>Save Details</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[s.recastSaveBtn, { flex: 1 }]}
+                      onPress={handleSaveAndRecast}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={s.recastSaveBtnText}>Save &amp; Re-cast</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            )}
+
+            <Text style={s.sectionTitle}>ACTIVE CASTS</Text>
+            {activeCasts.length === 0 && (
+              <Text style={s.emptyText}>
+                No casts in the water yet. Tap "Cast" above to start tracking time immediately.
+              </Text>
+            )}
+
+            {activeCasts.map((cast) => (
+              <CastCard
+                key={cast.id}
+                cast={cast}
+                settings={settings}
+                expanded={expandedId === cast.id}
+                onToggle={() => toggleExpand(cast.id)}
+                onCatch={() => handleCatch(cast.id)}
+                onStop={() => {
+                  stopCast(cast.id);
+                  if (expandedId === cast.id) setExpandedId(null);
+                  if (editCastId === cast.id) resetDrawer();
+                }}
+                onDiscard={() => {
+                  cancelCast(cast.id);
+                  if (expandedId === cast.id) setExpandedId(null);
+                  if (editCastId === cast.id) resetDrawer();
+                }}
+                onSetAlarm={(minutes) => setCastAlarm(cast.id, minutes)}
+                onEdit={() => openEditDrawer(cast.id)}
+              />
+            ))}
+
+            <Text style={s.sectionTitle}>RECENT ACTIVITY</Text>
+            {recentLogs.length === 0 && <Text style={s.emptyText}>No activity yet.</Text>}
+            {recentLogs.map((log) => {
+              const handleLogRecast = () => {
+                startCast({
+                  label: getNextCastLabel(),
+                  setupId: log.setupId || null,
+                  rodId: log.rodId || null,
+                  reelId: log.reelId || null,
+                  presentations: log.presentations || [],
+                  hooks: log.hooks || [],
+                  feedBait: log.feedBait || null,
+                });
+              };
+              const waterTime = log.castTime ? formatDuration(log.castTime, log.timestamp) : null;
+              const feedSummary = formatFeedBaitSummary(log.feedBait);
+              const floatieNames = (log.hooks || [])
+                .flatMap((h) => h.floaties || [])
+                .map((f) => f.typeName)
+                .filter(Boolean);
+              const gearLabel = log.setupName || (log.rodId ? log.rodName : null);
+              const primaryTitle =
+                log.type === 'catch'
+                  ? `${log.species || 'Catch'} (${log.castLabel || log.rodName || 'Cast'})`
+                  : log.castLabel || log.rodName || 'Cast';
+
+              return (
+                <View key={log.id} style={s.logCard}>
+                  <View style={s.logRow}>
+                    <Text style={[s.logCheck, log.type !== 'catch' && s.logNoActionIcon]}>
+                      {log.type === 'catch' ? '✓' : '•'}
+                    </Text>
+                    <View style={s.logInfo}>
+                      <Text style={s.logTitle}>
+                        {primaryTitle}
+                        {gearLabel ? <Text style={s.logTitleDetail}>  •  {gearLabel}</Text> : null}
+                      </Text>
+                      {(feedSummary || floatieNames.length > 0) && (
+                        <Text style={s.logRigLine}>
+                          {[feedSummary, floatieNames.join(' + ')].filter(Boolean).join('  •  ')}
+                        </Text>
+                      )}
+                      <Text style={s.logMeta}>
+                        {log.type === 'catch' && log.weight ? `Weight: ${log.weight} kg  •  ` : ''}
+                        {log.type === 'catch' && log.length ? `Length: ${log.length} cm  •  ` : ''}
+                        {new Date(log.castTime || log.timestamp).toLocaleString()}
+                        {waterTime ? `  •  In water: ${waterTime}` : ''}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      style={[s.headerActionBtn, s.headerEditBtn, s.logEditBtn]}
+                      onPress={() => openEditLogDrawer(log)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={s.headerActionText}>✎</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[s.headerActionBtn, s.headerStopBtn, s.logRebaitBtn]}
+                      onPress={handleLogRecast}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={s.headerActionText}>↻</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[s.headerActionBtn, s.headerStopBtn, s.logDeleteBtn]}
+                      onPress={() => {
+                        removeLog(log.id);
+                        if (editLogId === log.id) resetDrawer();
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={s.headerActionText}>×</Text>
+                    </TouchableOpacity>
+                    <View style={[s.badgeMini, log.type === 'catch' ? s.badgeCatch : s.badgeNoAction]}>
+                      <Text style={s.badgeMiniText}>
+                        {log.type === 'catch' ? 'Catch' : 'No Action'}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
               );
             })}
           </View>
 
-          <TouchableOpacity
-            style={s.moreDetailsToggle}
-            onPress={() => setShowMoreDetails(!showMoreDetails)}
-            activeOpacity={0.8}
-          >
-            <Text style={s.moreDetailsToggleText}>
-              {showMoreDetails
-                ? '▼ Hide Rig Details (Hooks, Styles, Quick Setup)'
-                : '▶ More Rig Details (Hooks, Floaties, Styles...)'}
-            </Text>
-          </TouchableOpacity>
-
-          {showMoreDetails && (
-            <View style={s.moreDetailsBlock}>
-              <TouchableOpacity
-                style={s.quickAddToggle}
-                onPress={() => setShowQuickSetup(!showQuickSetup)}
-                activeOpacity={0.8}
-              >
-                <Text style={s.quickAddToggleText}>
-                  {showQuickSetup ? '▼ Hide Quick Add Setup' : '+ Quick Add New Setup'}
-                </Text>
-              </TouchableOpacity>
-
-              {showQuickSetup && (
-                <View style={s.quickAddCard}>
-                  <Text style={s.quickAddTitle}>New Setup</Text>
-                  <TextInput
-                    style={s.formInput}
-                    placeholder="Setup name..."
-                    placeholderTextColor="#607d8b"
-                    value={quickSetup.name}
-                    onChangeText={(t) => setQuickSetup((qs) => ({ ...qs, name: t }))}
-                  />
-                  <View style={s.pickerRow}>
-                    <Text style={s.pickerLabel}>Rod:</Text>
-                    <SimpleSelect
-                      value={quickSetup.rodId}
-                      onChange={(v) => setQuickSetup((qs) => ({ ...qs, rodId: v }))}
-                      placeholder="Select rod..."
-                      options={[
-                        { value: '', label: 'None' },
-                        ...equipmentRods.map((r) => ({ value: r.id, label: r.name })),
-                      ]}
-                    />
-                  </View>
-                  <View style={s.pickerRow}>
-                    <Text style={s.pickerLabel}>Reel:</Text>
-                    <SimpleSelect
-                      value={quickSetup.reelId}
-                      onChange={(v) => setQuickSetup((qs) => ({ ...qs, reelId: v }))}
-                      placeholder="Select reel..."
-                      options={[
-                        { value: '', label: 'None' },
-                        ...(settings.equipment.reels || []).map((r) => ({
-                          value: r.id,
-                          label: r.name,
-                        })),
-                      ]}
-                    />
-                  </View>
-                  <View style={s.pickerRow}>
-                    <Text style={s.pickerLabel}>Line:</Text>
-                    <TextInput
-                      style={[s.formInput, { flex: 1, marginBottom: 0 }]}
-                      placeholder="Thickness (e.g. 0.35mm)"
-                      placeholderTextColor="#607d8b"
-                      value={quickSetup.lineThickness}
-                      onChangeText={(t) => setQuickSetup((qs) => ({ ...qs, lineThickness: t }))}
-                    />
-                    <TextInput
-                      style={[s.formInput, { flex: 1, marginLeft: 8, marginBottom: 0 }]}
-                      placeholder="Type (e.g. Mono)"
-                      placeholderTextColor="#607d8b"
-                      value={quickSetup.lineType}
-                      onChangeText={(t) => setQuickSetup((qs) => ({ ...qs, lineType: t }))}
-                    />
-                  </View>
-                  <TouchableOpacity
-                    style={s.submitBtn}
-                    onPress={handleQuickAddSetup}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={s.submitBtnText}>Save & Select Setup</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-
-              <Text style={s.formLabel}>Presentation Styles</Text>
-              <View style={s.checkboxGroup}>
-                {(settings.presentationStyles || []).map((name) => (
-                  <TouchableOpacity
-                    key={name}
-                    style={[s.checkbox, form.presentations.includes(name) && s.checkboxActive]}
-                    onPress={() => togglePresentation(name)}
-                    activeOpacity={0.8}
-                  >
-                    <Text
-                      style={[
-                        s.checkboxText,
-                        form.presentations.includes(name) && s.checkboxTextActive,
-                      ]}
-                    >
-                      {form.presentations.includes(name) ? '☑ ' : '☐ '}
-                      {name}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <Text style={s.formLabel}>Hooks</Text>
-              {hooks.map((hook, idx) => (
-                <View key={idx} style={s.hookCard}>
-                  <View style={s.hookCardHeader}>
-                    <Text style={s.hookCardTitle}>Hook {idx + 1}</Text>
-                    <View style={s.hookHeaderActions}>
-                      <TouchableOpacity
-                        style={[s.hairRigPill, hook.hairRigged && s.hairRigPillActive]}
-                        onPress={() => updateHook(idx, 'hairRigged', !hook.hairRigged)}
-                        activeOpacity={0.8}
-                      >
-                        <Text
-                          style={[s.hairRigText, hook.hairRigged && s.hairRigTextActive]}
-                        >
-                          {hook.hairRigged ? '☑ Hair Rig' : '☐ Hair Rig'}
-                        </Text>
-                      </TouchableOpacity>
-                      {hooks.length > 1 && (
-                        <TouchableOpacity onPress={() => removeHook(idx)} activeOpacity={0.8}>
-                          <Text style={s.removeHookText}>Remove</Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  </View>
-                  <View style={s.pickerRow}>
-                    <Text style={s.pickerLabel}>Floaties:</Text>
-                    <TouchableOpacity
-                      style={s.stepperBtn}
-                      onPress={() =>
-                        setFloatieCount(idx, String(Math.max(1, (hook.floaties?.length || 1) - 1)))
-                      }
-                      activeOpacity={0.8}
-                    >
-                      <Text style={s.stepperBtnText}>-</Text>
-                    </TouchableOpacity>
-                    <TextInput
-                      style={[
-                        s.formInput,
-                        { width: 40, marginHorizontal: 4, marginBottom: 0, textAlign: 'center', padding: 6 },
-                      ]}
-                      keyboardType="numeric"
-                      value={String(hook.floaties?.length || 1)}
-                      onChangeText={(t) => setFloatieCount(idx, t)}
-                    />
-                    <TouchableOpacity
-                      style={s.stepperBtn}
-                      onPress={() =>
-                        setFloatieCount(idx, String(Math.min(3, (hook.floaties?.length || 1) + 1)))
-                      }
-                      activeOpacity={0.8}
-                    >
-                      <Text style={s.stepperBtnText}>+</Text>
-                    </TouchableOpacity>
-                    {(hook.floaties || []).map((f, fi) => (
-                      <View key={fi} style={s.floatieCell}>
-                        <SimpleSelect
-                          value={f.typeId}
-                          onChange={(v) => updateFloatieType(idx, fi, v)}
-                          placeholder={`#${fi + 1}...`}
-                          options={[
-                            { value: '', label: 'None' },
-                            ...(settings.floatieTypes || []).map((ft) => ({
-                              value: ft.id,
-                              label: ft.name,
-                            })),
-                          ]}
-                        />
-                      </View>
-                    ))}
-                  </View>
-                </View>
-              ))}
-              <TouchableOpacity style={s.addHookBtn} onPress={addHook} activeOpacity={0.8}>
-                <Text style={s.addHookBtnText}>+ Add Another Hook</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {editLogId ? (
-            <View style={s.drawerActionsRow}>
-              <TouchableOpacity
-                style={[s.submitBtn, { flex: 1 }]}
-                onPress={() => handleSaveLogChanges(false)}
-                activeOpacity={0.8}
-              >
-                <Text style={s.submitBtnText}>Save Changes</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[s.recastSaveBtn, { flex: 1 }]}
-                onPress={() => handleSaveLogChanges(true)}
-                activeOpacity={0.8}
-              >
-                <Text style={s.recastSaveBtnText}>Save &amp; Cast Again</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View style={s.drawerActionsRow}>
-              <TouchableOpacity
-                style={[s.submitBtn, { flex: 1 }]}
-                onPress={handleSaveDetailsOnly}
-                activeOpacity={0.8}
-              >
-                <Text style={s.submitBtnText}>Save Details</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[s.recastSaveBtn, { flex: 1 }]}
-                onPress={handleSaveAndRecast}
-                activeOpacity={0.8}
-              >
-                <Text style={s.recastSaveBtnText}>Save &amp; Re-cast</Text>
-              </TouchableOpacity>
+          {visibleBlocks.length > 0 && (
+            <View style={[s.blocksRail, isWideLayout && s.blocksRailWide]}>
+              {visibleBlocks.map((block) => {
+                const BlockComponent = block.component;
+                return <BlockComponent key={block.id} />;
+              })}
             </View>
           )}
         </View>
-      )}
+      </ScrollView>
 
-      <Text style={s.sectionTitle}>ACTIVE CASTS</Text>
-      {activeCasts.length === 0 && (
-        <Text style={s.emptyText}>
-          No casts in the water yet. Tap "Cast" above to start tracking time immediately.
-        </Text>
-      )}
-
-      {activeCasts.map((cast) => (
-        <CastCard
-          key={cast.id}
-          cast={cast}
-          settings={settings}
-          expanded={expandedId === cast.id}
-          onToggle={() => toggleExpand(cast.id)}
-          onCatch={() => handleCatch(cast.id)}
-          onStop={() => {
-            stopCast(cast.id);
-            if (expandedId === cast.id) setExpandedId(null);
-            if (editCastId === cast.id) resetDrawer();
-          }}
-          onDiscard={() => {
-            cancelCast(cast.id);
-            if (expandedId === cast.id) setExpandedId(null);
-            if (editCastId === cast.id) resetDrawer();
-          }}
-          onSetAlarm={(minutes) => setCastAlarm(cast.id, minutes)}
-          onEdit={() => openEditDrawer(cast.id)}
-        />
-      ))}
-
-      {catchCastId && (
+      <Modal
+        visible={Boolean(catchCastId)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCatchCastId(null)}
+      >
         <View style={s.modalOverlay}>
           <View style={s.modalCard}>
             <Text style={s.modalTitle}>Log Catch</Text>
             <Text style={s.modalLabel}>Species</Text>
             <TextInput
               style={s.modalInput}
-              placeholder="e.g. Karp, Bass"
+              placeholder="e.g. Carp, Bass"
               placeholderTextColor="#607d8b"
               value={catchSpecies}
               onChangeText={setCatchSpecies}
             />
-            <Text style={s.modalLabel}>Weight (kg)</Text>
-            <TextInput
-              style={s.modalInput}
-              placeholder="e.g. 3.2"
-              placeholderTextColor="#607d8b"
-              keyboardType="numeric"
-              value={catchWeight}
-              onChangeText={setCatchWeight}
-            />
+            {speciesSuggestions.length > 0 && (
+              <View style={s.speciesSuggestionsRow}>
+                {speciesSuggestions.map((sp) => (
+                  <TouchableOpacity
+                    key={sp}
+                    style={s.speciesChip}
+                    onPress={() => setCatchSpecies(sp)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={s.speciesChipText}>{sp}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+            <View style={s.modalMetricsRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.modalLabel}>Weight (kg)</Text>
+                <TextInput
+                  style={s.modalInput}
+                  placeholder="e.g. 3.2"
+                  placeholderTextColor="#607d8b"
+                  keyboardType="numeric"
+                  value={catchWeight}
+                  onChangeText={setCatchWeight}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.modalLabel}>Length (cm)</Text>
+                <TextInput
+                  style={s.modalInput}
+                  placeholder="e.g. 48"
+                  placeholderTextColor="#607d8b"
+                  keyboardType="numeric"
+                  value={catchLength}
+                  onChangeText={setCatchLength}
+                />
+              </View>
+            </View>
             <View style={s.modalActions}>
               <TouchableOpacity
                 style={[s.modalBtn, s.modalCancel]}
@@ -1251,101 +1419,8 @@ export default function DashboardScreen() {
             </View>
           </View>
         </View>
-      )}
-
-      <Text style={s.sectionTitle}>RECENT ACTIVITY</Text>
-      {recentLogs.length === 0 && <Text style={s.emptyText}>No activity yet.</Text>}
-      {recentLogs.map((log) => {
-        const handleLogRecast = () => {
-          startCast({
-            label: getNextCastLabel(),
-            setupId: log.setupId || null,
-            rodId: log.rodId || null,
-            reelId: log.reelId || null,
-            presentations: log.presentations || [],
-            hooks: log.hooks || [],
-            feedBait: log.feedBait || null,
-          });
-        };
-        const waterTime = log.castTime ? formatDuration(log.castTime, log.timestamp) : null;
-        const feedSummary = formatFeedBaitSummary(log.feedBait);
-        const floatieNames = (log.hooks || [])
-          .flatMap((h) => h.floaties || [])
-          .map((f) => f.typeName)
-          .filter(Boolean);
-        const gearLabel = log.setupName || (log.rodId ? log.rodName : null);
-        const primaryTitle =
-          log.type === 'catch'
-            ? `${log.species || 'Catch'} (${log.castLabel || log.rodName || 'Cast'})`
-            : log.castLabel || log.rodName || 'Cast';
-
-        return (
-          <View key={log.id} style={s.logCard}>
-            <View style={s.logRow}>
-              <Text style={[s.logCheck, log.type !== 'catch' && s.logNoActionIcon]}>
-                {log.type === 'catch' ? '✓' : '•'}
-              </Text>
-              <View style={s.logInfo}>
-                <Text style={s.logTitle}>
-                  {primaryTitle}
-                  {gearLabel ? <Text style={s.logTitleDetail}>  •  {gearLabel}</Text> : null}
-                </Text>
-                {(feedSummary || floatieNames.length > 0) && (
-                  <Text style={s.logRigLine}>
-                    {[feedSummary, floatieNames.join(' + ')].filter(Boolean).join('  •  ')}
-                  </Text>
-                )}
-                <Text style={s.logMeta}>
-                  {log.type === 'catch' && log.weight ? `Weight: ${log.weight} kg  •  ` : ''}
-                  {new Date(log.castTime || log.timestamp).toLocaleString()}
-                  {waterTime ? `  •  In water: ${waterTime}` : ''}
-                </Text>
-              </View>
-              <TouchableOpacity
-                style={[s.headerActionBtn, s.headerEditBtn, s.logEditBtn]}
-                onPress={() => openEditLogDrawer(log)}
-                activeOpacity={0.8}
-              >
-                <Text style={s.headerActionText}>✎</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[s.headerActionBtn, s.headerStopBtn, s.logRebaitBtn]}
-                onPress={handleLogRecast}
-                activeOpacity={0.8}
-              >
-                <Text style={s.headerActionText}>↻</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[s.headerActionBtn, s.headerStopBtn, s.logDeleteBtn]}
-                onPress={() => {
-                  removeLog(log.id);
-                  if (editLogId === log.id) resetDrawer();
-                }}
-                activeOpacity={0.8}
-              >
-                <Text style={s.headerActionText}>×</Text>
-              </TouchableOpacity>
-              <View style={[s.badgeMini, log.type === 'catch' ? s.badgeCatch : s.badgeNoAction]}>
-                <Text style={s.badgeMiniText}>
-                  {log.type === 'catch' ? 'Catch' : 'No Action'}
-                </Text>
-              </View>
-            </View>
-          </View>
-        );
-      })}
-        </View>
-
-        {visibleBlocks.length > 0 && (
-          <View style={[s.blocksRail, isWideLayout && s.blocksRailWide]}>
-            {visibleBlocks.map((block) => {
-              const BlockComponent = block.component;
-              return <BlockComponent key={block.id} />;
-            })}
-          </View>
-        )}
-      </View>
-    </ScrollView>
+      </Modal>
+    </>
   );
 }
 
@@ -1716,15 +1791,10 @@ const s = StyleSheet.create({
   floatieCell: { flex: 1, minWidth: 0, marginLeft: 6 },
 
   modalOverlay: {
-    position: 'fixed',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.65)',
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 100,
     padding: 20,
   },
   modalCard: {
@@ -1746,8 +1816,25 @@ const s = StyleSheet.create({
     padding: 12,
     color: '#e0e0e0',
     fontSize: 16,
-    marginBottom: 16,
+    marginBottom: 14,
   },
+  speciesSuggestionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: -6,
+    marginBottom: 14,
+  },
+  speciesChip: {
+    backgroundColor: '#1e3a5f',
+    borderWidth: 1,
+    borderColor: 'rgba(0,188,212,0.3)',
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  speciesChipText: { color: '#00acc1', fontSize: 12, fontWeight: '600' },
+  modalMetricsRow: { flexDirection: 'row', gap: 10 },
   modalActions: { flexDirection: 'row' },
   modalBtn: { flex: 1, padding: 12, borderRadius: 8, alignItems: 'center', marginRight: 8 },
   modalCancel: { backgroundColor: '#455a64', marginRight: 8 },
