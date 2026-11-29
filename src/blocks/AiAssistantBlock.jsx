@@ -142,16 +142,19 @@ export default function AiAssistantBlock() {
     action();
   };
 
-  const handleContinueWithoutAi = () => {
+  const handleContinueWithoutSignIn = () => {
     setShowGateModal(false);
-    if (stagedTacklePhoto?.dataUrl) {
+    const actionToRun = pendingAction;
+    setPendingAction(null);
+    if (actionToRun) {
+      actionToRun();
+    } else if (stagedTacklePhoto?.dataUrl) {
       setReviewState({
         visible: true,
         detectedItems: [],
         scanMessage: 'Manual entry mode — fill in the details below and save to your tacklebox.',
       });
     }
-    setPendingAction(null);
   };
 
   const handleSaveFromAiModal = async (items) => {
@@ -215,7 +218,14 @@ export default function AiAssistantBlock() {
                 )}
                 <TouchableOpacity
                   style={s.manualEntryBtn}
-                  onPress={handleContinueWithoutAi}
+                  onPress={() =>
+                    setReviewState({
+                      visible: true,
+                      detectedItems: [],
+                      scanMessage:
+                        'Manual entry mode — fill in the details below and save to your tacklebox.',
+                    })
+                  }
                   activeOpacity={0.8}
                 >
                   <Text style={s.manualEntryText}>Enter Manually</Text>
@@ -275,34 +285,51 @@ export default function AiAssistantBlock() {
             )}
 
             {providerResponse && (
-              <View
-                style={[
-                  s.providerCard,
-                  providerResponse.ok ? s.providerCardOk : s.providerCardErr,
-                ]}
-              >
-                <Text style={s.providerCardTitle}>
-                  AI Provider Response ({providerResponse.providerName}
-                  {providerResponse.status ? ` • HTTP ${providerResponse.status}` : ''})
-                </Text>
-                <Text style={s.providerCardBody} numberOfLines={4}>
-                  {providerResponse.message}
-                </Text>
-                {providerResponse.retryAfter ? (
-                  <Text style={s.providerMetaText}>
-                    Retry-After: {providerResponse.retryAfter}s (limit from your AI provider account)
+              !aiConfigured && !providerResponse.ok ? (
+                <View style={s.addKeyPromptCard}>
+                  <Text style={s.addKeyPromptTitle}>Add an AI Key to Get Started</Text>
+                  <Text style={s.addKeyPromptBody}>
+                    Add your {providerMeta.name} API key in Settings to get live bait, dip, and rig
+                    suggestions.
                   </Text>
-                ) : null}
-                {!providerResponse.ok && (aiConfig.planTier || 'free') === 'paid' && (
                   <TouchableOpacity
-                    style={s.switchFreeBtn}
-                    onPress={() => setAiPlanTier('free')}
-                    activeOpacity={0.8}
+                    style={s.addKeyPromptBtn}
+                    onPress={() => navigate('/settings?tab=ai')}
+                    activeOpacity={0.85}
                   >
-                    <Text style={s.switchFreeText}>Switch to Free Tier</Text>
+                    <Text style={s.addKeyPromptBtnText}>Add AI Key in Settings →</Text>
                   </TouchableOpacity>
-                )}
-              </View>
+                </View>
+              ) : (
+                <View
+                  style={[
+                    s.providerCard,
+                    providerResponse.ok ? s.providerCardOk : s.providerCardErr,
+                  ]}
+                >
+                  <Text style={s.providerCardTitle}>
+                    AI Provider Response ({providerResponse.providerName}
+                    {providerResponse.status ? ` • HTTP ${providerResponse.status}` : ''})
+                  </Text>
+                  <Text style={s.providerCardBody} numberOfLines={4}>
+                    {providerResponse.message}
+                  </Text>
+                  {providerResponse.retryAfter ? (
+                    <Text style={s.providerMetaText}>
+                      Retry-After: {providerResponse.retryAfter}s (limit from your AI provider account)
+                    </Text>
+                  ) : null}
+                  {!providerResponse.ok && (aiConfig.planTier || 'free') === 'paid' && (
+                    <TouchableOpacity
+                      style={s.switchFreeBtn}
+                      onPress={() => setAiPlanTier('free')}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={s.switchFreeText}>Switch to Free Tier</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )
             )}
 
             <View style={s.inputRow}>
@@ -368,13 +395,6 @@ export default function AiAssistantBlock() {
                 activeOpacity={0.85}
               >
                 <Text style={s.modalPrimaryText}>Set Up AI Now</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[s.modalBtn, s.modalSecondary]}
-                onPress={handleContinueWithoutAi}
-                activeOpacity={0.85}
-              >
-                <Text style={s.modalSecondaryText}>Continue Without AI / Enter Manually</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={s.silenceAction}
@@ -515,6 +535,25 @@ const s = StyleSheet.create({
     borderRadius: 6,
   },
   switchFreeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+
+  addKeyPromptCard: {
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 10,
+    backgroundColor: 'rgba(0,172,193,0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(0,188,212,0.35)',
+  },
+  addKeyPromptTitle: { fontSize: 13, fontWeight: '700', color: '#e0e0e0', marginBottom: 4 },
+  addKeyPromptBody: { fontSize: 12, color: '#cfd8dc', lineHeight: 17, marginBottom: 10 },
+  addKeyPromptBtn: {
+    backgroundColor: '#00acc1',
+    borderRadius: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+  },
+  addKeyPromptBtnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
 
   inputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   input: {
