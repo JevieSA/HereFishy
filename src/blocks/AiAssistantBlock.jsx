@@ -16,6 +16,7 @@ import { scanTackleImage } from '../services/tackleScanner';
 import { saveTackleImage } from '../services/tackleboxMedia';
 import TackleScanReviewModal from '../components/TackleScanReviewModal';
 import BlockCard from './BlockCard';
+import { theme } from '../theme';
 
 const QUICK_PROMPTS = [
   'Best dip combo for these conditions?',
@@ -64,7 +65,7 @@ export default function AiAssistantBlock() {
     setProviderResponse(null);
 
     try {
-      const res = await scanTackleImage(stagedTacklePhoto.dataUrl, { prompt: promptText });
+      const res = await scanTackleImage(stagedTacklePhoto.dataUrl, { prompt: promptText, aiConfig });
       const items = Array.isArray(res.items) ? res.items : [];
       setProviderResponse({
         ok: res.status === 'ok',
@@ -375,12 +376,41 @@ export default function AiAssistantBlock() {
       <Modal
         visible={showGateModal}
         transparent
-        animationType="fade"
-        onRequestClose={() => setShowGateModal(false)}
+        animationType="none"
+        onRequestClose={() => {
+          setShowGateModal(false);
+          setPendingAction(null);
+        }}
       >
-        <View style={s.modalOverlay}>
-          <View style={s.modalCard}>
-            <Text style={s.modalTitle}>Set Up AI Provider</Text>
+        <View
+          style={s.modalOverlay}
+          onStartShouldSetResponder={() => true}
+          onResponderRelease={() => {
+            setShowGateModal(false);
+            setPendingAction(null);
+          }}
+        >
+          <View
+            style={s.modalCard}
+            onStartShouldSetResponder={() => true}
+            onResponderRelease={(e) => {
+              if (e?.stopPropagation) e.stopPropagation();
+            }}
+          >
+            <View style={s.modalHeaderRow}>
+              <Text style={s.modalTitle}>Set Up AI Provider</Text>
+              <TouchableOpacity
+                style={s.modalCloseBtn}
+                onPress={() => {
+                  setShowGateModal(false);
+                  setPendingAction(null);
+                }}
+                activeOpacity={0.8}
+                accessibilityLabel="Close popup"
+              >
+                <Text style={s.modalCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
             <Text style={s.modalBody}>
               AI needs an API key or custom endpoint before it can answer questions or read tackle
               labels.
@@ -472,14 +502,14 @@ const s = StyleSheet.create({
 
   chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
   promptChip: {
-    backgroundColor: '#0d2137',
+    backgroundColor: '#f5ead6',
     borderWidth: 1,
-    borderColor: 'rgba(0,188,212,0.25)',
+    borderColor: '#d47a42',
     borderRadius: 16,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  promptChipText: { color: '#00acc1', fontSize: 11, fontWeight: '600' },
+  promptChipText: { color: '#2c1e16', fontSize: 11, fontWeight: '600' },
 
   chatBox: {
     maxHeight: 240,
@@ -558,17 +588,17 @@ const s = StyleSheet.create({
   inputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   input: {
     flex: 1,
-    backgroundColor: '#0d2137',
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: 'rgba(0,188,212,0.2)',
+    borderColor: theme.border,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 9,
-    color: '#e0e0e0',
+    color: theme.textOnDark,
     fontSize: 16,
   },
   sendBtn: {
-    backgroundColor: '#00acc1',
+    backgroundColor: theme.accent,
     borderRadius: 8,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -597,7 +627,20 @@ const s = StyleSheet.create({
     borderColor: 'rgba(0,188,212,0.35)',
     padding: 20,
   },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: '#e0e0e0', marginBottom: 10 },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  modalTitle: { fontSize: 18, fontWeight: '700', color: '#e0e0e0' },
+  modalCloseBtn: {
+    minWidth: 36,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseText: { color: '#90a4ae', fontSize: 18 },
   modalBody: { fontSize: 14, color: '#cfd8dc', lineHeight: 20, marginBottom: 16 },
   modalActions: { gap: 10 },
   modalBtn: { paddingVertical: 12, borderRadius: 8, alignItems: 'center' },

@@ -19,7 +19,7 @@ function SidebarNav() {
             to={`/${mod.id}`}
             className="web-nav-item"
             style={{
-              color: isActive ? '#00acc1' : '#90a4ae',
+              color: isActive ? '#d47a42' : '#b8a99a',
               fontWeight: isActive ? 700 : 500,
             }}
           >
@@ -46,7 +46,7 @@ function BottomTabBar() {
             to={`/${mod.id}`}
             className="bottom-nav-item"
             style={{
-              color: isActive ? '#00acc1' : '#90a4ae',
+              color: isActive ? '#d47a42' : '#b8a99a',
               fontWeight: isActive ? 700 : 500,
             }}
           >
@@ -80,8 +80,14 @@ export default function App() {
 
   const THRESHOLD = 70;
 
+  const isModalOpen = () =>
+    typeof document !== 'undefined' && Boolean(document.querySelector('[aria-modal="true"]'));
+
   const handleTouchStart = (e) => {
-    if (!isMobileApp || refreshing) return;
+    if (!isMobileApp || refreshing || isModalOpen()) {
+      touchStartY.current = null;
+      return;
+    }
     const el = mainRef.current;
     if (el && el.scrollTop <= 0) {
       touchStartY.current = e.touches[0].clientY;
@@ -91,7 +97,13 @@ export default function App() {
   };
 
   const handleTouchMove = (e) => {
-    if (touchStartY.current == null || refreshing) return;
+    if (touchStartY.current == null || refreshing || isModalOpen()) {
+      if (isModalOpen()) {
+        touchStartY.current = null;
+        setPullDistance(0);
+      }
+      return;
+    }
     const el = mainRef.current;
     if (el && el.scrollTop > 0) {
       touchStartY.current = null;
@@ -129,11 +141,11 @@ export default function App() {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#00acc1',
+                color: '#d47a42',
                 fontSize: '12px',
                 fontWeight: 600,
-                background: '#0d2137',
-                borderBottom: '1px solid rgba(0, 188, 212, 0.2)',
+                background: '#2c1e16',
+                borderBottom: '1px solid rgba(212, 122, 66, 0.25)',
                 overflow: 'hidden',
                 transition: touchStartY.current == null ? 'height 0.2s ease' : 'none',
               }}

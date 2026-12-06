@@ -41,10 +41,10 @@ export default function BlockCard({
 
 const s = StyleSheet.create({
   card: {
-    backgroundColor: '#132f4c',
+    backgroundColor: '#e6cea8',
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(0,188,212,0.25)',
+    borderColor: 'rgba(212,122,66,0.45)',
     marginBottom: 14,
     overflow: 'hidden',
   },
@@ -54,9 +54,9 @@ const s = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 14,
     paddingVertical: 12,
-    backgroundColor: 'rgba(13,33,55,0.65)',
+    backgroundColor: '#d9bc8c',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,188,212,0.15)',
+    borderBottomColor: 'rgba(44,30,22,0.15)',
   },
   headerLeft: {
     flexDirection: 'row',
@@ -69,18 +69,18 @@ const s = StyleSheet.create({
   title: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#00acc1',
+    color: '#2c1e16',
     letterSpacing: 0.8,
     textTransform: 'uppercase',
   },
   badge: {
-    backgroundColor: '#1e3a5f',
+    backgroundColor: '#2c1e16',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
   },
-  badgeText: { color: '#90a4ae', fontSize: 10, fontWeight: '600' },
+  badgeText: { color: '#f2e6cf', fontSize: 10, fontWeight: '600' },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  chevron: { color: '#90a4ae', fontSize: 11 },
+  chevron: { color: '#2c1e16', fontSize: 11 },
   body: { padding: 14 },
 });

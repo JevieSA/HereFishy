@@ -8,22 +8,22 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.png'],
       manifest: {
         name: 'HereFishy',
         short_name: 'HereFishy',
         description: 'South African angling cast tracker, logbook & conditions guide',
-        theme_color: '#0a1929',
-        background_color: '#0a1929',
+        theme_color: '#1e3a28',
+        background_color: '#1e3a28',
         display: 'standalone',
         orientation: 'any',
         start_url: '/HereFishy/',
         scope: '/HereFishy/',
         icons: [
           {
-            src: 'icon.svg',
-            sizes: 'any',
-            type: 'image/svg+xml',
+            src: 'icon.png',
+            sizes: '512x512',
+            type: 'image/png',
             purpose: 'any maskable',
           },
         ],

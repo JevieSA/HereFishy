@@ -1,0 +1,18 @@
+export const theme = {
+  bg: '#1e3a28',
+  bgDark: '#14261a',
+  sidebar: '#2c1e16',
+  surface: '#1a2e22',
+  surfaceAlt: '#243d2d',
+  parchment: '#e6cea8',
+  parchmentHeader: '#d9bc8c',
+  parchmentChip: '#f5ead6',
+  accent: '#d47a42',
+  success: '#2e7d32',
+  danger: '#ef5350',
+  textOnDark: '#f2e6cf',
+  textMutedOnDark: '#a3b8a8',
+  textOnParchment: '#1a2e22',
+  textMutedOnParchment: '#4a3b2c',
+  border: 'rgba(212, 122, 66, 0.35)',
+};

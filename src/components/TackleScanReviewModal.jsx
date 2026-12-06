@@ -8,6 +8,7 @@ import {
   ScrollView,
   Modal,
   Image,
+  ActivityIndicator,
 } from 'react-native';
 
 const CATEGORIES = [
@@ -16,12 +17,15 @@ const CATEGORIES = [
   { key: 'bait', label: 'Bait' },
 ];
 
+const FLOATIE_TYPE_SUGGESTIONS = ['Hard', 'Soft', 'Oozer', 'Mielie'];
+
 function makeBlankItem(defaultCategory = 'dip') {
   return {
     category: defaultCategory,
     name: '',
     brand: '',
     color: '',
+    floatieType: '',
     notes: '',
   };
 }
@@ -38,6 +42,8 @@ export default function TackleScanReviewModal({
   onRetake,
 }) {
   const [items, setItems] = useState([makeBlankItem(defaultCategory)]);
+  const [showBulk, setShowBulk] = useState(false);
+  const [bulkText, setBulkText] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -53,6 +59,7 @@ export default function TackleScanReviewModal({
           name: it.name || '',
           brand: it.brand || '',
           color: it.color || '',
+          floatieType: it.floatieType || '',
           notes: it.notes || '',
         }))
       );
@@ -77,6 +84,7 @@ export default function TackleScanReviewModal({
         name: it.name.trim(),
         brand: it.brand.trim(),
         color: it.color.trim(),
+        floatieType: (it.floatieType || '').trim(),
         notes: it.notes.trim(),
       }))
     );
@@ -98,9 +106,18 @@ export default function TackleScanReviewModal({
               <View style={s.previewRow}>
                 <Image source={{ uri: imageDataUrl }} style={s.thumbnail} resizeMode="cover" />
                 <View style={{ flex: 1 }}>
-                  <Text style={s.statusText}>
-                    {scanning ? 'Scanning label…' : scanMessage || 'Photo ready to save.'}
-                  </Text>
+                  {scanning ? (
+                    <View style={s.scanningRow}>
+                      <ActivityIndicator size="small" color="#00acc1" />
+                      <Text style={s.scanningText}>
+                        Reading label with AI… extracting item name, brand &amp; colour.
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text style={s.statusText}>
+                      {scanMessage || 'Photo ready to save.'}
+                    </Text>
+                  )}
                   {onRetake && (
                     <TouchableOpacity style={s.retakeBtn} onPress={onRetake} activeOpacity={0.8}>
                       <Text style={s.retakeText}>Retake Photo</Text>
@@ -173,6 +190,33 @@ export default function TackleScanReviewModal({
                   </View>
                 </View>
 
+                {item.category === 'floatie' && (
+                  <>
+                    <Text style={s.label}>Floatie Type</Text>
+                    <TextInput
+                      style={s.input}
+                      placeholder="e.g. Hard, Soft, Oozer, Mielie"
+                      placeholderTextColor="#607d8b"
+                      value={item.floatieType || ''}
+                      onChangeText={(t) => updateItem(idx, 'floatieType', t)}
+                    />
+                    <View style={s.catRow}>
+                      {FLOATIE_TYPE_SUGGESTIONS.map((ft) => (
+                        <TouchableOpacity
+                          key={ft}
+                          style={[s.catPill, item.floatieType === ft && s.catPillActive]}
+                          onPress={() => updateItem(idx, 'floatieType', ft)}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={[s.catText, item.floatieType === ft && s.catTextActive]}>
+                            {ft}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </>
+                )}
+
                 <Text style={s.label}>Notes</Text>
                 <TextInput
                   style={s.input}
@@ -191,6 +235,53 @@ export default function TackleScanReviewModal({
             >
               <Text style={s.addAnotherText}>+ Add Another Item from Photo</Text>
             </TouchableOpacity>
+
+            <TouchableOpacity
+              style={s.addAnotherBtn}
+              onPress={() => setShowBulk((v) => !v)}
+              activeOpacity={0.8}
+            >
+              <Text style={s.addAnotherText}>
+                {showBulk ? '▼ Hide Bulk Add' : '📋 Bulk Add Names (one per line)'}
+              </Text>
+            </TouchableOpacity>
+
+            {showBulk && (
+              <View style={s.itemCard}>
+                <Text style={s.label}>Paste or type multiple names (one per line)</Text>
+                <TextInput
+                  style={[s.input, { minHeight: 88, textAlignVertical: 'top' }]}
+                  multiline
+                  placeholder={'Bunspice\nSweetcorn\nGarlic\nFX'}
+                  placeholderTextColor="#607d8b"
+                  value={bulkText}
+                  onChangeText={setBulkText}
+                />
+                <TouchableOpacity
+                  style={s.saveBtn}
+                  onPress={() => {
+                    const names = bulkText
+                      .split(/\r?\n/)
+                      .map((l) => l.trim())
+                      .filter(Boolean);
+                    if (names.length === 0) return;
+                    const newItems = names.map((name) => ({
+                      ...makeBlankItem(defaultCategory),
+                      name,
+                    }));
+                    setItems((prev) => {
+                      const nonEmpty = prev.filter((it) => it.name.trim());
+                      return [...nonEmpty, ...newItems];
+                    });
+                    setBulkText('');
+                    setShowBulk(false);
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={s.saveText}>Add Lines to List</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {error ? <Text style={s.errorText}>{error}</Text> : null}
           </ScrollView>
@@ -261,6 +352,8 @@ const s = StyleSheet.create({
     borderColor: 'rgba(0,188,212,0.25)',
   },
   statusText: { color: '#cfd8dc', fontSize: 13, lineHeight: 18, marginBottom: 6 },
+  scanningRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
+  scanningText: { flex: 1, color: '#00acc1', fontSize: 13, fontWeight: '600', lineHeight: 18 },
   retakeBtn: {
     alignSelf: 'flex-start',
     backgroundColor: '#1e3a5f',

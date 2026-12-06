@@ -34,6 +34,7 @@ export function normalizeTackleItem(item, defaultCategory = 'bait') {
     brand: (obj.brand || '').trim(),
     category,
     color: (obj.color || '').trim(),
+    floatieType: (obj.floatieType || '').trim(),
     notes: (obj.notes || '').trim(),
     imageId: obj.imageId || null,
     inStock: obj.inStock !== false,
@@ -371,6 +372,18 @@ export const useAppStore = create(
         }));
         return id;
       },
+      updateSetup: (id, updates) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            equipment: {
+              ...state.settings.equipment,
+              setups: (state.settings.equipment.setups || []).map((s) =>
+                s.id === id ? { ...s, ...updates, id } : s
+              ),
+            },
+          },
+        })),
       removeSetup: (id) =>
         set((state) => ({
           settings: {

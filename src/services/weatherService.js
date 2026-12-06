@@ -1,15 +1,15 @@
 export const SA_VENUES = [
-  { id: 'vaal-dam', name: 'Vaal Dam', lat: -26.8833, lon: 28.1167 },
-  { id: 'hartbeespoort', name: 'Hartbeespoort Dam', lat: -25.7475, lon: 27.8486 },
-  { id: 'bloemhof', name: 'Bloemhof Dam', lat: -27.6667, lon: 25.6167 },
-  { id: 'rietvlei', name: 'Rietvlei Dam', lat: -25.8842, lon: 28.2739 },
-  { id: 'loskop', name: 'Loskop Dam', lat: -25.4186, lon: 29.3608 },
-  { id: 'boskop', name: 'Boskop Dam', lat: -26.55, lon: 27.1167 },
-  { id: 'roodeplaat', name: 'Roodeplaat Dam', lat: -25.6228, lon: 28.3664 },
-  { id: 'albert-falls', name: 'Albert Falls Dam', lat: -29.4369, lon: 30.4317 },
-  { id: 'gariep', name: 'Gariep Dam', lat: -30.6217, lon: 25.5069 },
-  { id: 'cape-point', name: 'False Bay / Cape Point', lat: -34.2089, lon: 18.4586 },
-  { id: 'durban-coast', name: 'Durban Coast', lat: -29.8587, lon: 31.0218 },
+  { id: 'vaal-dam', name: 'Vaal Dam', lat: -26.8833, lon: 28.1167, tip: 'Shallow mudflats — windward banks often hold feeding carp.' },
+  { id: 'hartbeespoort', name: 'Hartbeespoort Dam', lat: -25.7475, lon: 27.8486, tip: 'Watch hyacinth drift; deeper channels produce during bright high pressure.' },
+  { id: 'bloemhof', name: 'Bloemhof Dam', lat: -27.6667, lon: 25.6167, tip: 'Strong barbel & carp water — bolder savoury/spicy dips travel well.' },
+  { id: 'rietvlei', name: 'Rietvlei Dam', lat: -25.8842, lon: 28.2739, tip: 'Weedy margins — hair-rigged mielies or buoyant floaties help stay above weed.' },
+  { id: 'loskop', name: 'Loskop Dam', lat: -25.4186, lon: 29.3608, tip: 'Clearer rocky bays — natural sweetcorn or subtle fruity dips shine.' },
+  { id: 'boskop', name: 'Boskop Dam', lat: -26.55, lon: 27.1167, tip: 'Clear water & weedbeds — lighter hooklinks and longer Specimen soaks pay off.' },
+  { id: 'roodeplaat', name: 'Roodeplaat Dam', lat: -25.6228, lon: 28.3664, tip: 'Warm water — early morning & late afternoon casts along drop-offs.' },
+  { id: 'albert-falls', name: 'Albert Falls Dam', lat: -29.4369, lon: 30.4317, tip: 'Structure-rich bass & carp venue — target submerged timber & points.' },
+  { id: 'gariep', name: 'Gariep Dam', lat: -30.6217, lon: 25.5069, tip: 'Exposed open water — wind direction strongly dictates bank selection.' },
+  { id: 'cape-point', name: 'False Bay / Cape Point', lat: -34.2089, lon: 18.4586, tip: 'Check swell & SE/NW wind shift before committing to exposed ledges.' },
+  { id: 'durban-coast', name: 'Durban Coast', lat: -29.8587, lon: 31.0218, tip: 'Warm current — dawn/dusk tide pushes bring baitfish inshore.' },
 ];
 
 const WMO_CODES = {
@@ -72,6 +72,57 @@ function buildFishingHint({ pressureTrend, windKmh, cloudCover, tempC }) {
     return 'Cool air — carp metabolism slows; give baits longer soak times and lighter feed.';
   }
   return 'Steady conditions — consistent baiting and testing two contrasting dip profiles works well.';
+}
+
+export function buildSmartFishingHint({ weather, venueId, logs = [] }) {
+  if (!weather) return '';
+  const parts = [
+    buildFishingHint({
+      pressureTrend: weather.pressureTrend,
+      windKmh: weather.windKmh || 0,
+      cloudCover: weather.cloudCover || 0,
+      tempC: weather.tempC ?? 20,
+    }),
+  ];
+
+  const venue = SA_VENUES.find((v) => v.id === venueId);
+  if (venue?.tip) {
+    parts.push(venue.tip);
+  }
+
+  // Compute local-only dip hit rate from user's own logs
+  if (Array.isArray(logs) && logs.length > 0) {
+    const dipStats = new Map();
+    logs.forEach((l) => {
+      const isCatch = l.type === 'catch';
+      const dips = Array.isArray(l.feedBait?.dips)
+        ? l.feedBait.dips.map((d) => d.name).filter(Boolean)
+        : l.feedBait?.dipName
+        ? [l.feedBait.dipName]
+        : [];
+      dips.forEach((name) => {
+        const cur = dipStats.get(name) || { catches: 0, casts: 0 };
+        cur.casts += 1;
+        if (isCatch) cur.catches += 1;
+        dipStats.set(name, cur);
+      });
+    });
+
+    const sorted = Array.from(dipStats.entries()).sort(
+      (a, b) => b[1].catches / b[1].casts - a[1].catches / a[1].casts
+    );
+    if (sorted.length > 0) {
+      const [topName, topStat] = sorted[0];
+      if (topStat.catches > 0) {
+        const pct = Math.round((topStat.catches / topStat.casts) * 100);
+        parts.push(`Your ${topName} is ${topStat.catches}/${topStat.casts} (${pct}%) in your logbook.`);
+      } else if (topStat.casts >= 2) {
+        parts.push(`${topName} has 0/${topStat.casts} catches so far — consider switching flavour.`);
+      }
+    }
+  }
+
+  return parts.join(' ');
 }
 
 export async function fetchWeatherForCoords(lat, lon, locationName = 'Selected Venue') {

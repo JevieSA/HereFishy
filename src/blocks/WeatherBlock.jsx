@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
 import { useAppStore } from '../store/useAppStore';
-import { SA_VENUES, fetchWeatherForCoords } from '../services/weatherService';
+import { SA_VENUES, fetchWeatherForCoords, buildSmartFishingHint } from '../services/weatherService';
 import BlockCard from './BlockCard';
 
 export default function WeatherBlock() {
   const weather = useAppStore((st) => st.weather);
   const weatherVenueId = useAppStore((st) => st.weatherVenueId);
+  const logs = useAppStore((st) => st.logs);
   const setWeather = useAppStore((st) => st.setWeather);
   const setWeatherVenueId = useAppStore((st) => st.setWeatherVenueId);
 
@@ -191,7 +192,9 @@ export default function WeatherBlock() {
           </View>
 
           <View style={s.hintBox}>
-            <Text style={s.hintText}>{weather.fishingHint}</Text>
+            <Text style={s.hintText}>
+              {buildSmartFishingHint({ weather, venueId: weatherVenueId, logs })}
+            </Text>
           </View>
 
           <Text style={s.updatedText}>
@@ -205,12 +208,12 @@ export default function WeatherBlock() {
 
 const s = StyleSheet.create({
   refreshBtn: {
-    backgroundColor: '#1e3a5f',
+    backgroundColor: '#2c1e16',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
   },
-  refreshBtnText: { color: '#00acc1', fontSize: 13, fontWeight: '700' },
+  refreshBtnText: { color: '#f2e6cf', fontSize: 13, fontWeight: '700' },
 
   venueRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
   venueSelect: {
@@ -218,25 +221,23 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#0d2137',
+    backgroundColor: '#1a2e22',
     borderWidth: 1,
-    borderColor: 'rgba(0,188,212,0.2)',
+    borderColor: 'rgba(44,30,22,0.35)',
     borderRadius: 8,
     paddingHorizontal: 10,
     height: 36,
   },
-  venueSelectText: { color: '#e0e0e0', fontSize: 13, flex: 1 },
-  venueArrow: { color: '#90a4ae', fontSize: 11 },
+  venueSelectText: { color: '#f2e6cf', fontSize: 13, flex: 1 },
+  venueArrow: { color: '#f2e6cf', fontSize: 11 },
   gpsBtn: {
-    backgroundColor: '#1e3a5f',
-    borderWidth: 1,
-    borderColor: 'rgba(0,188,212,0.25)',
+    backgroundColor: '#d47a42',
     borderRadius: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     justifyContent: 'center',
     height: 36,
   },
-  gpsBtnText: { color: '#00acc1', fontSize: 12, fontWeight: '600' },
+  gpsBtnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
 
   venueDropdown: {
     backgroundColor: '#0d2137',
@@ -261,37 +262,35 @@ const s = StyleSheet.create({
 
   heroRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
   heroIcon: { fontSize: 30 },
-  heroTemp: { fontSize: 22, fontWeight: '700', color: '#e0e0e0' },
-  heroCondition: { fontSize: 14, fontWeight: '500', color: '#90a4ae' },
-  heroSub: { fontSize: 11, color: '#607d8b', marginTop: 2 },
+  heroTemp: { fontSize: 22, fontWeight: '700', color: '#1a2e22' },
+  heroCondition: { fontSize: 14, fontWeight: '600', color: '#2c1e16' },
+  heroSub: { fontSize: 11, color: '#4a3b2c', marginTop: 2 },
 
   metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
   metricCell: {
     width: '48%',
     flexGrow: 1,
-    backgroundColor: '#0d2137',
+    backgroundColor: '#1a2e22',
     borderRadius: 8,
     padding: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(0,188,212,0.12)',
   },
-  metricLabel: { fontSize: 10, fontWeight: '700', color: '#607d8b', letterSpacing: 0.8, marginBottom: 2 },
-  metricValue: { fontSize: 12, fontWeight: '600', color: '#e0e0e0' },
+  metricLabel: { fontSize: 10, fontWeight: '700', color: '#a3b8a8', letterSpacing: 0.8, marginBottom: 2 },
+  metricValue: { fontSize: 12, fontWeight: '600', color: '#f2e6cf' },
   pressureRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   trendPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   trendFalling: { backgroundColor: '#2e7d32' },
-  trendRising: { backgroundColor: '#e65100' },
+  trendRising: { backgroundColor: '#d47a42' },
   trendSteady: { backgroundColor: '#455a64' },
   trendPillText: { color: '#fff', fontSize: 10, fontWeight: '700' },
 
   hintBox: {
-    backgroundColor: 'rgba(0,172,193,0.1)',
+    backgroundColor: '#1a2e22',
     borderLeftWidth: 3,
-    borderLeftColor: '#00acc1',
+    borderLeftColor: '#d47a42',
     borderRadius: 6,
     padding: 9,
     marginBottom: 8,
   },
-  hintText: { color: '#cfd8dc', fontSize: 12, lineHeight: 17 },
-  updatedText: { color: '#607d8b', fontSize: 10, textAlign: 'right' },
+  hintText: { color: '#f2e6cf', fontSize: 12, lineHeight: 17 },
+  updatedText: { color: '#4a3b2c', fontSize: 10, textAlign: 'right' },
 });

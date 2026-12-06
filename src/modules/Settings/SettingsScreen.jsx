@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Image } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Image, Modal } from 'react-native';
 import { useSearchParams } from 'react-router-dom';
 import { useAppStore } from '../../store/useAppStore';
 import { AI_PROVIDERS, getProviderMeta, testAiConnection } from '../../services/aiService';
@@ -30,7 +30,7 @@ function TackleThumbnail({ imageId }) {
       .then((res) => {
         if (active) setUri(res);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -40,13 +40,13 @@ function TackleThumbnail({ imageId }) {
   return <Image source={{ uri }} style={styles.tackleThumb} resizeMode="cover" />;
 }
 
-function TackleItemList({ items, category, onToggleStock, onRemove }) {
+function TackleItemList({ items, category, onToggleStock, onEdit, onRemove }) {
   return (
     <View style={styles.list}>
       {items.length === 0 && <Text style={styles.empty}>None configured yet.</Text>}
       {items.map((item) => {
         const inStock = item.inStock !== false;
-        const meta = [item.brand, item.color].filter(Boolean).join(' • ');
+        const meta = [item.brand, item.floatieType, item.color].filter(Boolean).join(' • ');
         return (
           <View key={item.id} style={[styles.itemRow, !inStock && styles.itemRowOut]}>
             <View style={styles.tackleLeft}>
@@ -71,6 +71,9 @@ function TackleItemList({ items, category, onToggleStock, onRemove }) {
               >
                 <Text style={styles.stockPillText}>{inStock ? 'In Stock' : 'Out'}</Text>
               </TouchableOpacity>
+              <TouchableOpacity onPress={() => onEdit(category, item)} activeOpacity={0.8}>
+                <Text style={styles.editText}>Edit</Text>
+              </TouchableOpacity>
               <TouchableOpacity onPress={() => onRemove(category, item.id, item.imageId)} activeOpacity={0.8}>
                 <Text style={styles.removeText}>Remove</Text>
               </TouchableOpacity>
@@ -82,16 +85,23 @@ function TackleItemList({ items, category, onToggleStock, onRemove }) {
   );
 }
 
-function ItemList({ items, onRemove, renderLabel }) {
+function ItemList({ items, onRemove, onEdit, renderLabel }) {
   return (
     <View style={styles.list}>
       {items.length === 0 && <Text style={styles.empty}>None configured yet.</Text>}
       {items.map((item) => (
         <View key={item.id || item} style={styles.itemRow}>
           <Text style={styles.itemText}>{renderLabel ? renderLabel(item) : item}</Text>
-          <TouchableOpacity onPress={() => onRemove(item.id || item)} activeOpacity={0.8}>
-            <Text style={styles.removeText}>Remove</Text>
-          </TouchableOpacity>
+          <View style={styles.tackleActions}>
+            {onEdit && (
+              <TouchableOpacity onPress={() => onEdit(item)} activeOpacity={0.8}>
+                <Text style={styles.editText}>Edit</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity onPress={() => onRemove(item.id || item)} activeOpacity={0.8}>
+              <Text style={styles.removeText}>Remove</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       ))}
     </View>
@@ -158,23 +168,48 @@ function MiniSelect({ value, onChange, options, placeholder }) {
   );
 }
 
-function SetupForm({ rods, reels, onAdd }) {
+function SetupForm({ rods, reels, onAdd, editingSetup, onSaveEdit, onCancelEdit }) {
   const [name, setName] = useState('');
   const [rodId, setRodId] = useState('');
   const [reelId, setReelId] = useState('');
   const [lineThickness, setLineThickness] = useState('');
   const [lineType, setLineType] = useState('');
 
-  const handleAdd = () => {
+  useEffect(() => {
+    if (editingSetup) {
+      setName(editingSetup.name || '');
+      setRodId(editingSetup.rodId || '');
+      setReelId(editingSetup.reelId || '');
+      setLineThickness(editingSetup.lineThickness || '');
+      setLineType(editingSetup.lineType || '');
+    } else {
+      setName('');
+      setRodId('');
+      setReelId('');
+      setLineThickness('');
+      setLineType('');
+    }
+  }, [editingSetup]);
+
+  const handleSubmit = () => {
     if (!name.trim() || !rodId || !reelId) return;
-    onAdd({
+    const payload = {
       name: name.trim(),
       rodId,
       reelId,
       lineThickness: lineThickness.trim() || undefined,
       lineType: lineType.trim() || undefined,
-    });
-    setName(''); setRodId(''); setReelId(''); setLineThickness(''); setLineType('');
+    };
+    if (editingSetup) {
+      onSaveEdit(editingSetup.id, payload);
+    } else {
+      onAdd(payload);
+      setName('');
+      setRodId('');
+      setReelId('');
+      setLineThickness('');
+      setLineType('');
+    }
   };
 
   return (
@@ -193,9 +228,16 @@ function SetupForm({ rods, reels, onAdd }) {
         <TextInput style={[styles.input, { flex: 1 }]} placeholder="Thickness (e.g. 0.35mm)" placeholderTextColor="#607d8b" value={lineThickness} onChangeText={setLineThickness} />
         <TextInput style={[styles.input, { flex: 1, marginLeft: 8 }]} placeholder="Type (e.g. Mono)" placeholderTextColor="#607d8b" value={lineType} onChangeText={setLineType} />
       </View>
-      <TouchableOpacity style={styles.addBtn} onPress={handleAdd} activeOpacity={0.8}>
-        <Text style={styles.addBtnText}>Add Setup</Text>
-      </TouchableOpacity>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TouchableOpacity style={[styles.addBtn, { flex: 1, marginLeft: 0, alignItems: 'center' }]} onPress={handleSubmit} activeOpacity={0.8}>
+          <Text style={styles.addBtnText}>{editingSetup ? 'Save Changes' : 'Add Setup'}</Text>
+        </TouchableOpacity>
+        {editingSetup && (
+          <TouchableOpacity style={[styles.addBtn, { backgroundColor: '#455a64', marginLeft: 0 }]} onPress={onCancelEdit} activeOpacity={0.8}>
+            <Text style={styles.addBtnText}>Cancel</Text>
+          </TouchableOpacity>
+        )}
+      </View>
     </View>
   );
 }
@@ -213,8 +255,11 @@ export default function SettingsScreen() {
   const addEquipment = useAppStore((s) => s.addEquipment);
   const removeEquipment = useAppStore((s) => s.removeEquipment);
   const addSetup = useAppStore((s) => s.addSetup);
+  const updateSetup = useAppStore((s) => s.updateSetup);
   const removeSetup = useAppStore((s) => s.removeSetup);
+  const [editingSetup, setEditingSetup] = useState(null);
   const addTackleItem = useAppStore((s) => s.addTackleItem);
+  const updateTackleItem = useAppStore((s) => s.updateTackleItem);
   const toggleTackleInStock = useAppStore((s) => s.toggleTackleInStock);
   const removeTackleItem = useAppStore((s) => s.removeTackleItem);
   const setStagedTacklePhoto = useAppStore((s) => s.setStagedTacklePhoto);
@@ -226,8 +271,22 @@ export default function SettingsScreen() {
   const toggleBlock = useAppStore((s) => s.toggleBlock);
 
   const [searchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'presentations');
+  const mapTabParam = (param) => {
+    if (!param) return 'tacklebox';
+    if (param === 'ai' || param === 'blocks' || param === 'preferences') return 'preferences';
+    if (param === 'equipment' || param === 'setups' || param === 'presentations' || param === 'gear') {
+      return 'gear';
+    }
+    return 'tacklebox';
+  };
+  const [activeTab, setActiveTab] = useState(mapTabParam(searchParams.get('tab')));
+  const [tackleFilter, setTackleFilter] = useState('all');
   const [showKey, setShowKey] = useState(false);
+
+  useEffect(() => {
+    const requested = searchParams.get('tab');
+    if (requested) setActiveTab(mapTabParam(requested));
+  }, [searchParams]);
   const [showAdvancedAi, setShowAdvancedAi] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [testResult, setTestResult] = useState(null);
@@ -269,7 +328,7 @@ export default function SettingsScreen() {
             error: '',
           });
         })
-        .catch(() => {});
+        .catch(() => { });
     } catch (_) {
       /* ignore */
     }
@@ -284,7 +343,7 @@ export default function SettingsScreen() {
     } catch (_) {
       /* ignore */
     }
-    deleteTackleImage(PENDING_IMAGE_ID).catch(() => {});
+    deleteTackleImage(PENDING_IMAGE_ID).catch(() => { });
   };
 
   const triggerCamera = (category) => {
@@ -355,7 +414,7 @@ export default function SettingsScreen() {
         error: '',
       }));
 
-      const scanRes = await scanTackleImage(compressed.dataUrl);
+      const scanRes = await scanTackleImage(compressed.dataUrl, { aiConfig });
       try {
         window.sessionStorage?.setItem(
           PENDING_SCAN_KEY,
@@ -414,10 +473,89 @@ export default function SettingsScreen() {
     }));
   };
 
+  const editPhotoInputRef = useRef(null);
+  const [editItemState, setEditItemState] = useState({
+    visible: false,
+    category: 'dip',
+    id: null,
+    name: '',
+    brand: '',
+    color: '',
+    floatieType: '',
+    notes: '',
+    imageId: null,
+    previewUri: null,
+    error: '',
+  });
+
+  const openEditTackle = (category, item) => {
+    setEditItemState({
+      visible: true,
+      category,
+      id: item.id,
+      name: item.name || '',
+      brand: item.brand || '',
+      color: item.color || '',
+      floatieType: item.floatieType || '',
+      notes: item.notes || '',
+      imageId: item.imageId || null,
+      previewUri: null,
+      error: '',
+    });
+    if (item.imageId) {
+      getTackleImage(item.imageId)
+        .then((uri) => {
+          if (uri) setEditItemState((prev) => ({ ...prev, previewUri: uri }));
+        })
+        .catch(() => {});
+    }
+  };
+
+  const handleEditPhotoSelected = async (e) => {
+    const inputEl = e.target;
+    const file = inputEl?.files?.[0];
+    if (!file) {
+      if (inputEl) inputEl.value = '';
+      return;
+    }
+    try {
+      const compressed = await compressImageFile(file, { maxWidth: 800, maxBytes: 150 * 1024 });
+      if (inputEl) inputEl.value = '';
+      setEditItemState((prev) => ({ ...prev, previewUri: compressed.dataUrl, error: '' }));
+    } catch (err) {
+      if (inputEl) inputEl.value = '';
+      setEditItemState((prev) => ({
+        ...prev,
+        error: err?.message || 'Could not process selected photo.',
+      }));
+    }
+  };
+
+  const handleSaveEditTackle = async () => {
+    if (!editItemState.name.trim()) {
+      setEditItemState((prev) => ({ ...prev, error: 'Name is required.' }));
+      return;
+    }
+    let nextImageId = editItemState.imageId;
+    if (editItemState.previewUri && editItemState.previewUri.startsWith('data:')) {
+      nextImageId = `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await saveTackleImage(nextImageId, editItemState.previewUri);
+    }
+    updateTackleItem(editItemState.category, editItemState.id, {
+      name: editItemState.name.trim(),
+      brand: editItemState.brand.trim(),
+      color: editItemState.color.trim(),
+      floatieType: editItemState.floatieType.trim(),
+      notes: editItemState.notes.trim(),
+      imageId: nextImageId,
+    });
+    setEditItemState((prev) => ({ ...prev, visible: false }));
+  };
+
   const handleRemoveTackle = (category, id, imageId) => {
     removeTackleItem(category, id);
     if (imageId) {
-      deleteTackleImage(imageId).catch(() => {});
+      deleteTackleImage(imageId).catch(() => { });
     }
   };
 
@@ -445,14 +583,9 @@ export default function SettingsScreen() {
   };
 
   const tabs = [
-    { key: 'presentations', label: 'Presentations' },
-    { key: 'baits', label: 'Baits' },
-    { key: 'dips', label: 'Dips' },
-    { key: 'floaties', label: 'Floaties' },
-    { key: 'equipment', label: 'Equipment' },
-    { key: 'setups', label: 'Setups' },
-    { key: 'ai', label: 'AI Provider' },
-    { key: 'blocks', label: 'Dashboard Blocks' },
+    { key: 'tacklebox', label: 'Tacklebox' },
+    { key: 'gear', label: 'Gear & Rigs' },
+    { key: 'preferences', label: 'Preferences' },
   ];
 
   return (
@@ -472,111 +605,253 @@ export default function SettingsScreen() {
             <Text style={[styles.tabText, activeTab === t.key && styles.tabTextActive]}>{t.label}</Text>
           </TouchableOpacity>
         ))}
-      </ScrollView>
+        <input
+        ref={editPhotoInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleEditPhotoSelected}
+        style={{ display: 'none' }}
+      />
 
-      {activeTab === 'presentations' && (
-        <Section title="Presentation Styles">
-          <AddRow placeholder="New presentation style..." onAdd={addPresentationStyle} />
-          <ItemList
-            items={settings.presentationStyles}
-            onRemove={removePresentationStyle}
-          />
-        </Section>
-      )}
+      <Modal
+        visible={editItemState.visible}
+        transparent
+        animationType="none"
+        onRequestClose={() => setEditItemState((prev) => ({ ...prev, visible: false }))}
+      >
+        <View style={styles.editOverlay}>
+          <View style={styles.editCard}>
+            <View style={styles.editHeader}>
+              <Text style={styles.editTitle}>Edit Tackle Item</Text>
+              <TouchableOpacity
+                onPress={() => setEditItemState((prev) => ({ ...prev, visible: false }))}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.editClose}>✕</Text>
+              </TouchableOpacity>
+            </View>
 
-      {activeTab === 'baits' && (
-        <Section title="Available Baits">
+            <View style={styles.editPhotoRow}>
+              {editItemState.previewUri ? (
+                <Image
+                  source={{ uri: editItemState.previewUri }}
+                  style={styles.editThumb}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={styles.editThumbPlaceholder}>
+                  <Text style={{ fontSize: 22 }}>📷</Text>
+                </View>
+              )}
+              <TouchableOpacity
+                style={styles.editPhotoBtn}
+                onPress={() => {
+                  if (editPhotoInputRef.current) {
+                    editPhotoInputRef.current.value = '';
+                    editPhotoInputRef.current.click();
+                  }
+                }}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.editPhotoBtnText}>
+                  {editItemState.previewUri ? '📷 Change Photo' : '📷 Add Photo'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <TextInput
+              style={[styles.input, { marginBottom: 8 }]}
+              placeholder="Name *"
+              placeholderTextColor="#607d8b"
+              value={editItemState.name}
+              onChangeText={(name) => setEditItemState((prev) => ({ ...prev, name }))}
+            />
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Brand"
+                placeholderTextColor="#607d8b"
+                value={editItemState.brand}
+                onChangeText={(brand) => setEditItemState((prev) => ({ ...prev, brand }))}
+              />
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Color"
+                placeholderTextColor="#607d8b"
+                value={editItemState.color}
+                onChangeText={(color) => setEditItemState((prev) => ({ ...prev, color }))}
+              />
+            </View>
+            {editItemState.category === 'floatie' && (
+              <>
+                <TextInput
+                  style={[styles.input, { marginBottom: 6 }]}
+                  placeholder="Floatie Type (e.g. Hard, Soft, Oozer, Mielie)"
+                  placeholderTextColor="#607d8b"
+                  value={editItemState.floatieType}
+                  onChangeText={(floatieType) =>
+                    setEditItemState((prev) => ({ ...prev, floatieType }))
+                  }
+                />
+                <View style={styles.filterPillsRow}>
+                  {['Hard', 'Soft', 'Oozer', 'Mielie'].map((ft) => (
+                    <TouchableOpacity
+                      key={ft}
+                      style={[
+                        styles.filterPill,
+                        editItemState.floatieType === ft && styles.filterPillActive,
+                      ]}
+                      onPress={() => setEditItemState((prev) => ({ ...prev, floatieType: ft }))}
+                      activeOpacity={0.8}
+                    >
+                      <Text
+                        style={[
+                          styles.filterPillText,
+                          editItemState.floatieType === ft && styles.filterPillTextActive,
+                        ]}
+                      >
+                        {ft}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            )}
+            <TextInput
+              style={[styles.input, { marginBottom: 10 }]}
+              placeholder="Notes"
+              placeholderTextColor="#607d8b"
+              value={editItemState.notes}
+              onChangeText={(notes) => setEditItemState((prev) => ({ ...prev, notes }))}
+            />
+
+            {editItemState.error ? <Text style={styles.scanError}>{editItemState.error}</Text> : null}
+
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                style={[styles.editActionBtn, { backgroundColor: '#455a64' }]}
+                onPress={() => setEditItemState((prev) => ({ ...prev, visible: false }))}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.editActionText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.editActionBtn, { backgroundColor: '#00acc1' }]}
+                onPress={handleSaveEditTackle}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.editActionText}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </ScrollView>
+
+      {activeTab === 'tacklebox' && (
+        <Section title="Tacklebox (Dips, Floaties & Baits)">
           <TouchableOpacity
             style={styles.snapBtn}
-            onPress={() => triggerCamera('bait')}
+            onPress={() => triggerCamera(tackleFilter === 'all' ? 'dip' : tackleFilter)}
             activeOpacity={0.85}
           >
-            <Text style={styles.snapBtnText}>📷 Snap &amp; Stock Bait</Text>
+            <Text style={styles.snapBtnText}>📷 Snap &amp; Stock Tackle</Text>
           </TouchableOpacity>
           {scanState.statusStep ? <Text style={styles.scanStatus}>{scanState.statusStep}</Text> : null}
           {scanState.error ? <Text style={styles.scanError}>{scanState.error}</Text> : null}
-          <AddRow
-            placeholder="Bait name..."
-            extraInput={{ placeholder: 'Category (bait/trace/feed)', defaultValue: 'bait' }}
-            onAdd={addBait}
-          />
-          <TackleItemList
-            items={settings.baits}
-            category="bait"
-            onToggleStock={toggleTackleInStock}
-            onRemove={handleRemoveTackle}
-          />
+
+          <View style={styles.filterPillsRow}>
+            {[
+              { key: 'all', label: 'All' },
+              { key: 'dip', label: 'Dips' },
+              { key: 'floatie', label: 'Floaties' },
+              { key: 'bait', label: 'Baits' },
+            ].map((f) => (
+              <TouchableOpacity
+                key={f.key}
+                style={[styles.filterPill, tackleFilter === f.key && styles.filterPillActive]}
+                onPress={() => setTackleFilter(f.key)}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    tackleFilter === f.key && styles.filterPillTextActive,
+                  ]}
+                >
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {(tackleFilter === 'all' || tackleFilter === 'dip') && (
+            <Section title="Dips">
+              <AddRow placeholder="New dip..." onAdd={addDip} />
+              <TackleItemList
+                items={settings.dips}
+                category="dip"
+                onToggleStock={toggleTackleInStock}
+                onEdit={openEditTackle}
+                onRemove={handleRemoveTackle}
+              />
+            </Section>
+          )}
+
+          {(tackleFilter === 'all' || tackleFilter === 'floatie') && (
+            <Section title="Floaties">
+              <AddRow placeholder="New floatie type..." onAdd={addFloatieType} />
+              <TackleItemList
+                items={settings.floatieTypes}
+                category="floatie"
+                onToggleStock={toggleTackleInStock}
+                onEdit={openEditTackle}
+                onRemove={handleRemoveTackle}
+              />
+            </Section>
+          )}
+
+          {(tackleFilter === 'all' || tackleFilter === 'bait') && (
+            <Section title="Baits/Feeds">
+              <AddRow
+                placeholder="Bait name..."
+                extraInput={{ placeholder: 'Category (bait/trace/feed)', defaultValue: 'bait' }}
+                onAdd={addBait}
+              />
+              <TackleItemList
+                items={settings.baits}
+                category="bait"
+                onToggleStock={toggleTackleInStock}
+                onEdit={openEditTackle}
+                onRemove={handleRemoveTackle}
+              />
+            </Section>
+          )}
         </Section>
       )}
 
-      {activeTab === 'dips' && (
-        <Section title="Available Dips">
-          <TouchableOpacity
-            style={styles.snapBtn}
-            onPress={() => triggerCamera('dip')}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.snapBtnText}>📷 Snap &amp; Stock Dip</Text>
-          </TouchableOpacity>
-          {scanState.statusStep ? <Text style={styles.scanStatus}>{scanState.statusStep}</Text> : null}
-          {scanState.error ? <Text style={styles.scanError}>{scanState.error}</Text> : null}
-          <AddRow placeholder="New dip..." onAdd={addDip} />
-          <TackleItemList
-            items={settings.dips}
-            category="dip"
-            onToggleStock={toggleTackleInStock}
-            onRemove={handleRemoveTackle}
-          />
-        </Section>
-      )}
-
-      {activeTab === 'floaties' && (
-        <Section title="Floatie Types">
-          <TouchableOpacity
-            style={styles.snapBtn}
-            onPress={() => triggerCamera('floatie')}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.snapBtnText}>📷 Snap &amp; Stock Floatie</Text>
-          </TouchableOpacity>
-          {scanState.statusStep ? <Text style={styles.scanStatus}>{scanState.statusStep}</Text> : null}
-          {scanState.error ? <Text style={styles.scanError}>{scanState.error}</Text> : null}
-          <AddRow placeholder="New floatie type..." onAdd={addFloatieType} />
-          <TackleItemList
-            items={settings.floatieTypes}
-            category="floatie"
-            onToggleStock={toggleTackleInStock}
-            onRemove={handleRemoveTackle}
-          />
-        </Section>
-      )}
-
-      {activeTab === 'equipment' && (
+      {activeTab === 'gear' && (
         <>
-          <Section title="Rods">
-            <AddRow placeholder="Rod name..." onAdd={(name) => addEquipment('rods', name)} />
-            <ItemList items={settings.equipment.rods || []} onRemove={(id) => removeEquipment('rods', id)} renderLabel={(e) => e.name} />
-          </Section>
-          <Section title="Reels">
-            <AddRow placeholder="Reel name..." onAdd={(name) => addEquipment('reels', name)} />
-            <ItemList items={settings.equipment.reels || []} onRemove={(id) => removeEquipment('reels', id)} renderLabel={(e) => e.name} />
-          </Section>
-        </>
-      )}
-
-      {activeTab === 'setups' && (
-        <>
-          <Section title="Create Setup">
+          <Section title="Saved Setups">
             <SetupForm
               rods={settings.equipment.rods || []}
               reels={settings.equipment.reels || []}
               onAdd={addSetup}
+              editingSetup={editingSetup}
+              onSaveEdit={(id, updates) => {
+                updateSetup(id, updates);
+                setEditingSetup(null);
+              }}
+              onCancelEdit={() => setEditingSetup(null)}
             />
-          </Section>
-          <Section title="Saved Setups">
             <ItemList
               items={settings.equipment.setups || []}
-              onRemove={removeSetup}
+              onEdit={(su) => setEditingSetup(su)}
+              onRemove={(id) => {
+                if (editingSetup?.id === id) setEditingSetup(null);
+                removeSetup(id);
+              }}
               renderLabel={(su) => {
                 const rod = (settings.equipment.rods || []).find((r) => r.id === su.rodId);
                 const reel = (settings.equipment.reels || []).find((r) => r.id === su.reelId);
@@ -585,10 +860,30 @@ export default function SettingsScreen() {
               }}
             />
           </Section>
+          <Section title="Rods">
+            <AddRow placeholder="Rod name..." onAdd={(name) => addEquipment('rods', name)} />
+            <ItemList
+              items={settings.equipment.rods || []}
+              onRemove={(id) => removeEquipment('rods', id)}
+              renderLabel={(e) => e.name}
+            />
+          </Section>
+          <Section title="Reels">
+            <AddRow placeholder="Reel name..." onAdd={(name) => addEquipment('reels', name)} />
+            <ItemList
+              items={settings.equipment.reels || []}
+              onRemove={(id) => removeEquipment('reels', id)}
+              renderLabel={(e) => e.name}
+            />
+          </Section>
+          <Section title="Presentation Styles">
+            <AddRow placeholder="New presentation style..." onAdd={addPresentationStyle} />
+            <ItemList items={settings.presentationStyles} onRemove={removePresentationStyle} />
+          </Section>
         </>
       )}
 
-      {activeTab === 'ai' && (
+      {activeTab === 'preferences' && (
         <Section title="AI Provider (Bring Your Own Key)">
           <View style={styles.formCard}>
             <View style={styles.pickerRow}>
@@ -739,31 +1034,29 @@ export default function SettingsScreen() {
               <Text style={styles.blockToggleText}>{aiPromptsSilenced ? 'Silenced' : 'Enabled'}</Text>
             </TouchableOpacity>
           </View>
-        </Section>
-      )}
 
-      {activeTab === 'blocks' && (
-        <Section title="Dashboard Right-Rail Blocks">
-          <View style={styles.list}>
-            {DashboardBlocks.map((block) => {
-              const enabled = blockPrefs[block.id] !== false;
-              return (
-                <View key={block.id} style={styles.itemRow}>
-                  <View style={{ flex: 1, paddingRight: 12 }}>
-                    <Text style={styles.itemText}>{block.title}</Text>
-                    <Text style={styles.blockDesc}>{block.description}</Text>
+          <Section title="Dashboard Right-Rail Blocks">
+            <View style={styles.list}>
+              {DashboardBlocks.map((block) => {
+                const enabled = blockPrefs[block.id] !== false;
+                return (
+                  <View key={block.id} style={styles.itemRow}>
+                    <View style={{ flex: 1, paddingRight: 12 }}>
+                      <Text style={styles.itemText}>{block.title}</Text>
+                      <Text style={styles.blockDesc}>{block.description}</Text>
+                    </View>
+                    <TouchableOpacity
+                      style={[styles.blockToggleBtn, enabled ? styles.blockToggleOn : styles.blockToggleOff]}
+                      onPress={() => toggleBlock(block.id)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.blockToggleText}>{enabled ? 'Visible' : 'Hidden'}</Text>
+                    </TouchableOpacity>
                   </View>
-                  <TouchableOpacity
-                    style={[styles.blockToggleBtn, enabled ? styles.blockToggleOn : styles.blockToggleOff]}
-                    onPress={() => toggleBlock(block.id)}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.blockToggleText}>{enabled ? 'Visible' : 'Hidden'}</Text>
-                  </TouchableOpacity>
-                </View>
-              );
-            })}
-          </View>
+                );
+              })}
+            </View>
+          </Section>
         </Section>
       )}
 
@@ -786,7 +1079,7 @@ export default function SettingsScreen() {
         onSave={handleSaveScannedItems}
         onCancel={() => {
           clearPendingScan();
-    clearStagedTacklePhoto();
+          clearStagedTacklePhoto();
           setScanState((prev) => ({
             ...prev,
             visible: false,
@@ -797,6 +1090,148 @@ export default function SettingsScreen() {
         }}
         onRetake={() => triggerCamera(scanState.defaultCategory)}
       />
+      <input
+        ref={editPhotoInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleEditPhotoSelected}
+        style={{ display: 'none' }}
+      />
+
+      <Modal
+        visible={editItemState.visible}
+        transparent
+        animationType="none"
+        onRequestClose={() => setEditItemState((prev) => ({ ...prev, visible: false }))}
+      >
+        <View style={styles.editOverlay}>
+          <View style={styles.editCard}>
+            <View style={styles.editHeader}>
+              <Text style={styles.editTitle}>Edit Tackle Item</Text>
+              <TouchableOpacity
+                onPress={() => setEditItemState((prev) => ({ ...prev, visible: false }))}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.editClose}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.editPhotoRow}>
+              {editItemState.previewUri ? (
+                <Image
+                  source={{ uri: editItemState.previewUri }}
+                  style={styles.editThumb}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={styles.editThumbPlaceholder}>
+                  <Text style={{ fontSize: 22 }}>📷</Text>
+                </View>
+              )}
+              <TouchableOpacity
+                style={styles.editPhotoBtn}
+                onPress={() => {
+                  if (editPhotoInputRef.current) {
+                    editPhotoInputRef.current.value = '';
+                    editPhotoInputRef.current.click();
+                  }
+                }}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.editPhotoBtnText}>
+                  {editItemState.previewUri ? '📷 Change Photo' : '📷 Add Photo'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <TextInput
+              style={[styles.input, { marginBottom: 8 }]}
+              placeholder="Name *"
+              placeholderTextColor="#607d8b"
+              value={editItemState.name}
+              onChangeText={(name) => setEditItemState((prev) => ({ ...prev, name }))}
+            />
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Brand"
+                placeholderTextColor="#607d8b"
+                value={editItemState.brand}
+                onChangeText={(brand) => setEditItemState((prev) => ({ ...prev, brand }))}
+              />
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Color"
+                placeholderTextColor="#607d8b"
+                value={editItemState.color}
+                onChangeText={(color) => setEditItemState((prev) => ({ ...prev, color }))}
+              />
+            </View>
+            {editItemState.category === 'floatie' && (
+              <>
+                <TextInput
+                  style={[styles.input, { marginBottom: 6 }]}
+                  placeholder="Floatie Type (e.g. Hard, Soft, Oozer, Mielie)"
+                  placeholderTextColor="#607d8b"
+                  value={editItemState.floatieType}
+                  onChangeText={(floatieType) =>
+                    setEditItemState((prev) => ({ ...prev, floatieType }))
+                  }
+                />
+                <View style={styles.filterPillsRow}>
+                  {['Hard', 'Soft', 'Oozer', 'Mielie'].map((ft) => (
+                    <TouchableOpacity
+                      key={ft}
+                      style={[
+                        styles.filterPill,
+                        editItemState.floatieType === ft && styles.filterPillActive,
+                      ]}
+                      onPress={() => setEditItemState((prev) => ({ ...prev, floatieType: ft }))}
+                      activeOpacity={0.8}
+                    >
+                      <Text
+                        style={[
+                          styles.filterPillText,
+                          editItemState.floatieType === ft && styles.filterPillTextActive,
+                        ]}
+                      >
+                        {ft}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            )}
+            <TextInput
+              style={[styles.input, { marginBottom: 10 }]}
+              placeholder="Notes"
+              placeholderTextColor="#607d8b"
+              value={editItemState.notes}
+              onChangeText={(notes) => setEditItemState((prev) => ({ ...prev, notes }))}
+            />
+
+            {editItemState.error ? <Text style={styles.scanError}>{editItemState.error}</Text> : null}
+
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                style={[styles.editActionBtn, { backgroundColor: '#455a64' }]}
+                onPress={() => setEditItemState((prev) => ({ ...prev, visible: false }))}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.editActionText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.editActionBtn, { backgroundColor: '#00acc1' }]}
+                onPress={handleSaveEditTackle}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.editActionText}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -939,4 +1374,68 @@ const styles = StyleSheet.create({
   tierPillActive: { backgroundColor: '#00acc1', borderColor: '#00acc1' },
   tierPillText: { color: '#90a4ae', fontSize: 13, fontWeight: '600' },
   tierPillTextActive: { color: '#fff' },
+  filterPillsRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
+  filterPill: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: '#132f4c',
+    borderWidth: 1,
+    borderColor: 'rgba(0,188,212,0.2)',
+    alignItems: 'center',
+  },
+  filterPillActive: { backgroundColor: '#00acc1', borderColor: '#00acc1' },
+  filterPillText: { color: '#90a4ae', fontSize: 12, fontWeight: '600' },
+  filterPillTextActive: { color: '#fff' },
+  editText: { color: '#fbc02d', fontSize: 12, fontWeight: '600' },
+  editOverlay: {
+    position: 'fixed',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 9999,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  editCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#132f4c',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(0,188,212,0.35)',
+    padding: 16,
+  },
+  editHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  editTitle: { fontSize: 18, fontWeight: '700', color: '#e0e0e0' },
+  editClose: { color: '#90a4ae', fontSize: 18 },
+  editPhotoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
+  editThumb: { width: 60, height: 60, borderRadius: 8, backgroundColor: '#0d2137' },
+  editThumbPlaceholder: {
+    width: 60,
+    height: 60,
+    borderRadius: 8,
+    backgroundColor: '#0d2137',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(0,188,212,0.2)',
+  },
+  editPhotoBtn: {
+    backgroundColor: '#1e3a5f',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+  editPhotoBtnText: { color: '#00acc1', fontSize: 13, fontWeight: '600' },
+  editActionBtn: { flex: 1, paddingVertical: 12, borderRadius: 8, alignItems: 'center' },
+  editActionText: { color: '#fff', fontSize: 14, fontWeight: '700' },
 });
