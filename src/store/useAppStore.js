@@ -413,12 +413,43 @@ export const useAppStore = create(
               alarmMinutes: cast.alarmMinutes || null,
               id,
               isActive: true,
-              castTime: new Date().toISOString(),
+              castTime: cast.castTime || new Date().toISOString(),
             },
           ],
         }));
         return id;
       },
+
+      stageCast: (cast) => {
+        const id = makeId();
+        const feedBait = normalizeFeedBait(cast.feedBait);
+        set((state) => ({
+          casts: [
+            ...state.casts,
+            {
+              label: cast.label || 'Staged Cast',
+              setupId: cast.setupId || null,
+              rodId: cast.rodId || null,
+              reelId: cast.reelId || null,
+              presentations: cast.presentations || [],
+              hooks: cast.hooks || [],
+              feedBait,
+              alarmMinutes: cast.alarmMinutes || null,
+              id,
+              isActive: false,
+              castTime: null,
+            },
+          ],
+        }));
+        return id;
+      },
+
+      launchStagedCast: (id) =>
+        set((state) => ({
+          casts: state.casts.map((c) =>
+            c.id === id ? { ...c, isActive: true, castTime: new Date().toISOString() } : c
+          ),
+        })),
 
       updateCast: (id, updates) =>
         set((state) => ({
@@ -429,21 +460,21 @@ export const useAppStore = create(
               next.feedBait = normalizeFeedBait(updates.feedBait);
             }
             if (version < 4) {
-          next = {
-            ...next,
-            settings: {
-              ...defaultSettings,
-              ...(next.settings || {}),
-              baits: normalizeTackleList(next.settings?.baits || defaultSettings.baits, 'bait'),
-              dips: normalizeTackleList(next.settings?.dips || defaultSettings.dips, 'dip'),
-              floatieTypes: normalizeTackleList(
-                next.settings?.floatieTypes || defaultSettings.floatieTypes,
-                'floatie'
-              ),
-            },
-          };
-        }
-        return next;
+              next = {
+                ...next,
+                settings: {
+                  ...defaultSettings,
+                  ...(next.settings || {}),
+                  baits: normalizeTackleList(next.settings?.baits || defaultSettings.baits, 'bait'),
+                  dips: normalizeTackleList(next.settings?.dips || defaultSettings.dips, 'dip'),
+                  floatieTypes: normalizeTackleList(
+                    next.settings?.floatieTypes || defaultSettings.floatieTypes,
+                    'floatie'
+                  ),
+                },
+              };
+            }
+            return next;
           }),
         })),
 

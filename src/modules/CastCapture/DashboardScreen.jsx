@@ -72,6 +72,24 @@ function formatFeedBaitSummary(feedBait) {
   return parts.join(' • ');
 }
 
+function toTimeHHMM(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function applyTimeHHMM(baseIso, hhmm) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec((hhmm || '').trim());
+  if (!match) return baseIso || new Date().toISOString();
+  const h = Math.min(23, Math.max(0, parseInt(match[1], 10)));
+  const m = Math.min(59, Math.max(0, parseInt(match[2], 10)));
+  const d = baseIso ? new Date(baseIso) : new Date();
+  if (isNaN(d.getTime())) return new Date().toISOString();
+  d.setHours(h, m, 0, 0);
+  return d.toISOString();
+}
+
 function Badge({ label, color }) {
   return (
     <View style={[s.badge, { backgroundColor: color }]}>
@@ -403,6 +421,8 @@ export default function DashboardScreen() {
   const logs = useAppStore((st) => st.logs);
   const settings = useAppStore((st) => st.settings);
   const startCast = useAppStore((st) => st.startCast);
+  const stageCast = useAppStore((st) => st.stageCast);
+  const launchStagedCast = useAppStore((st) => st.launchStagedCast);
   const updateCast = useAppStore((st) => st.updateCast);
   const cancelCast = useAppStore((st) => st.cancelCast);
   const stopCast = useAppStore((st) => st.stopCast);
@@ -422,6 +442,8 @@ export default function DashboardScreen() {
   const [showMoreDetails, setShowMoreDetails] = useState(false);
   const [editCastId, setEditCastId] = useState(null);
   const [editLogId, setEditLogId] = useState(null);
+  const [isStaging, setIsStaging] = useState(false);
+  const [timeInputs, setTimeInputs] = useState({ start: '', end: '' });
   const [editLogOutcome, setEditLogOutcome] = useState({
     type: 'no-action',
     species: '',
@@ -453,6 +475,7 @@ export default function DashboardScreen() {
   const savedSetups = settings.equipment?.setups || [];
   const equipmentRods = settings.equipment?.rods || [];
   const activeCasts = casts.filter((c) => c.isActive);
+  const stagedCasts = casts.filter((c) => !c.isActive);
 
   const DASH_PENDING_SCAN_KEY = 'herefishy_dash_pending_scan';
   const DASH_PENDING_IMG_ID = 'dash-pending-scan-image';
@@ -476,7 +499,7 @@ export default function DashboardScreen() {
             error: '',
           });
         })
-        .catch(() => {});
+        .catch(() => { });
     } catch (_) {
       /* ignore */
     }
@@ -491,7 +514,7 @@ export default function DashboardScreen() {
     } catch (_) {
       /* ignore */
     }
-    deleteTackleImage(DASH_PENDING_IMG_ID).catch(() => {});
+    deleteTackleImage(DASH_PENDING_IMG_ID).catch(() => { });
   };
 
   const openDashCamera = () => {
@@ -766,6 +789,17 @@ export default function DashboardScreen() {
 
   const recentLogs = logs.slice().reverse().slice(0, 10);
 
+  const openStageModal = () => {
+    setForm({ label: '', setupId: '', rodId: '', presentations: [] });
+    setHooks([{ floaties: [{ typeId: '' }], hairRigged: false }]);
+    setFeedBait({ baitId: '', dipIds: [] });
+    setTimeInputs({ start: '', end: '' });
+    setEditCastId(null);
+    setEditLogId(null);
+    setIsStaging(true);
+    setShowDrawer(true);
+  };
+
   const openEditDrawer = (castId) => {
     const cast = casts.find((c) => c.id === castId);
     if (!cast) return;
@@ -797,6 +831,8 @@ export default function DashboardScreen() {
       baitId: cast.feedBait?.baitId || '',
       dipIds: existingDipIds,
     });
+    setIsStaging(false);
+    setTimeInputs({ start: toTimeHHMM(cast.castTime), end: '' });
     setEditLogId(null);
     setEditCastId(castId);
     setShowDrawer(true);
@@ -840,6 +876,11 @@ export default function DashboardScreen() {
       weight: log.weight != null ? String(log.weight) : '',
       length: log.length != null ? String(log.length) : '',
     });
+    setIsStaging(false);
+    setTimeInputs({
+      start: toTimeHHMM(log.castTime),
+      end: toTimeHHMM(log.timestamp),
+    });
     setEditCastId(null);
     setEditLogId(log.id);
     setShowDrawer(true);
@@ -855,6 +896,8 @@ export default function DashboardScreen() {
     setQuickSetup({ name: '', rodId: '', reelId: '', lineThickness: '', lineType: '' });
     setEditCastId(null);
     setEditLogId(null);
+    setIsStaging(false);
+    setTimeInputs({ start: '', end: '' });
     setEditLogOutcome({ type: 'no-action', species: '', weight: '', length: '' });
     setShowDrawer(false);
     setShowMoreDetails(false);
@@ -912,7 +955,11 @@ export default function DashboardScreen() {
   const handleSaveDetailsOnly = () => {
     if (!editCastId) return;
     const existing = casts.find((c) => c.id === editCastId);
-    updateCast(editCastId, buildCastPayload(existing?.label || 'Cast'));
+    const payload = buildCastPayload(existing?.label || 'Cast');
+    if (existing?.isActive && timeInputs.start.trim()) {
+      payload.castTime = applyTimeHHMM(existing.castTime, timeInputs.start);
+    }
+    updateCast(editCastId, payload);
     resetDrawer();
   };
 
@@ -924,6 +971,16 @@ export default function DashboardScreen() {
     resetDrawer();
   };
 
+  const handleSaveStaged = (castImmediately = false) => {
+    const payload = buildCastPayload(getNextCastLabel());
+    if (castImmediately) {
+      startCast(payload);
+    } else {
+      stageCast(payload);
+    }
+    resetDrawer();
+  };
+
   const handleSaveLogChanges = (alsoCastAgain = false) => {
     if (!editLogId) return;
     const existing = logs.find((l) => l.id === editLogId);
@@ -931,6 +988,12 @@ export default function DashboardScreen() {
     const isCatch = editLogOutcome.type === 'catch';
     const parsedWeight = editLogOutcome.weight ? parseFloat(editLogOutcome.weight) : null;
     const parsedLength = editLogOutcome.length ? parseFloat(editLogOutcome.length) : null;
+    const nextCastTime = timeInputs.start.trim()
+      ? applyTimeHHMM(existing?.castTime || existing?.timestamp, timeInputs.start)
+      : existing?.castTime;
+    const nextTimestamp = timeInputs.end.trim()
+      ? applyTimeHHMM(existing?.timestamp, timeInputs.end)
+      : existing?.timestamp;
     updateLog(editLogId, {
       castLabel: payload.label,
       setupId: payload.setupId,
@@ -939,6 +1002,8 @@ export default function DashboardScreen() {
       presentations: payload.presentations,
       hooks: payload.hooks,
       feedBait: payload.feedBait,
+      castTime: nextCastTime,
+      timestamp: nextTimestamp,
       type: isCatch ? 'catch' : 'no-action',
       species: isCatch ? editLogOutcome.species.trim() || null : null,
       weight: isCatch && !isNaN(parsedWeight) ? parsedWeight : null,
@@ -974,7 +1039,39 @@ export default function DashboardScreen() {
               >
                 <Text style={s.quickCastPrimaryText}>Cast</Text>
               </TouchableOpacity>
+              <TouchableOpacity
+                style={s.stageCastBtn}
+                onPress={openStageModal}
+                activeOpacity={0.85}
+              >
+                <Text style={s.stageCastBtnText}>+ Stage</Text>
+              </TouchableOpacity>
             </View>
+
+            {stagedCasts.length > 0 && (
+              <View style={s.setupChipsSection}>
+                <Text style={s.setupChipsLabel}>STAGED (READY TO CAST)</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={s.setupChipsRow}
+                >
+                  {stagedCasts.map((sc) => (
+                    <View key={sc.id} style={s.stagedChip}>
+                      <TouchableOpacity onPress={() => launchStagedCast(sc.id)} activeOpacity={0.8}>
+                        <Text style={s.stagedChipCastText}>▶ Cast {sc.label}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => openEditDrawer(sc.id)} activeOpacity={0.8}>
+                        <Text style={s.stagedChipEditText}>✎</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => cancelCast(sc.id)} activeOpacity={0.8}>
+                        <Text style={s.stagedChipDelText}>×</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
 
             {savedSetups.length > 0 && (
               <View style={s.setupChipsSection}>
@@ -1217,7 +1314,11 @@ export default function DashboardScreen() {
           >
             <View style={s.formHeaderRow}>
               <Text style={s.formTitle}>
-                {editLogId ? 'Edit Completed Cast' : 'Edit Cast & Rig Details'}
+                {isStaging
+                  ? 'Pre-Configure Cast'
+                  : editLogId
+                    ? 'Edit Completed Cast'
+                    : 'Edit Cast & Rig Details'}
               </Text>
               <TouchableOpacity onPress={resetDrawer} activeOpacity={0.8}>
                 <Text style={s.formCloseText}>✕</Text>
@@ -1296,6 +1397,33 @@ export default function DashboardScreen() {
                 value={form.label}
                 onChangeText={(t) => setForm((f) => ({ ...f, label: t }))}
               />
+
+              {!isStaging && (editLogId || casts.find((c) => c.id === editCastId)?.isActive) && (
+                <View style={s.pickerRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.formLabel}>Start Time (HH:MM)</Text>
+                    <TextInput
+                      style={[s.formInput, { marginBottom: 0 }]}
+                      placeholder="e.g. 14:30"
+                      placeholderTextColor={theme.textMutedOnDark}
+                      value={timeInputs.start}
+                      onChangeText={(t) => setTimeInputs((ti) => ({ ...ti, start: t }))}
+                    />
+                  </View>
+                  {editLogId && (
+                    <View style={{ flex: 1, marginLeft: 8 }}>
+                      <Text style={s.formLabel}>End / Catch Time (HH:MM)</Text>
+                      <TextInput
+                        style={[s.formInput, { marginBottom: 0 }]}
+                        placeholder="e.g. 15:10"
+                        placeholderTextColor={theme.textMutedOnDark}
+                        value={timeInputs.end}
+                        onChangeText={(t) => setTimeInputs((ti) => ({ ...ti, end: t }))}
+                      />
+                    </View>
+                  )}
+                </View>
+              )}
 
               <Text style={s.formLabel}>Setup</Text>
               <View style={s.checkboxGroup}>
@@ -1507,7 +1635,24 @@ export default function DashboardScreen() {
               </TouchableOpacity>
             </ScrollView>
 
-            {editLogId ? (
+            {isStaging ? (
+              <View style={s.drawerActionsRow}>
+                <TouchableOpacity
+                  style={[s.submitBtn, { flex: 1 }]}
+                  onPress={() => handleSaveStaged(true)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={s.submitBtnText}>Cast Now</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[s.recastSaveBtn, { flex: 1 }]}
+                  onPress={() => handleSaveStaged(false)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={s.recastSaveBtnText}>Save as Ready</Text>
+                </TouchableOpacity>
+              </View>
+            ) : editLogId ? (
               <View style={s.drawerActionsRow}>
                 <TouchableOpacity
                   style={[s.submitBtn, { flex: 1 }]}
@@ -1574,9 +1719,9 @@ const s = StyleSheet.create({
   },
   profileIconText: { fontSize: 18 },
 
-  quickCastBar: { flexDirection: 'row', marginBottom: 14 },
+  quickCastBar: { flexDirection: 'row', gap: 10, marginBottom: 14 },
   quickCastPrimaryBtn: {
-    flex: 1,
+    flex: 2,
     backgroundColor: '#d47a42',
     borderRadius: 10,
     paddingVertical: 14,
@@ -1584,6 +1729,31 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   quickCastPrimaryText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  stageCastBtn: {
+    flex: 1,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: 10,
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stageCastBtnText: { color: theme.accent, fontWeight: '700', fontSize: 14 },
+  stagedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.accent,
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  stagedChipCastText: { color: theme.textOnDark, fontSize: 13, fontWeight: '700' },
+  stagedChipEditText: { color: '#fbc02d', fontSize: 13, fontWeight: '700' },
+  stagedChipDelText: { color: '#ef5350', fontSize: 15, fontWeight: '700' },
 
   setupChipsSection: { marginBottom: 16 },
   setupChipsLabel: {
